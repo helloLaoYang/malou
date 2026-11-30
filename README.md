@@ -139,9 +139,23 @@ cp .env.example .env
 npm run dev
 ```
 
-常用脚本：`npm run build`、`npm test`、`npm run lint`、`npm run typecheck`。
+常用脚本：`npm run build`、`npm test`、`npm run lint`、`npm run typecheck`、`npm run package`。
 
 开发者后台保存「长连接」之前，这个进程要先连上。
+
+## 打成单个可执行文件
+
+`npm run package` 用 Node 24 的 Single Executable Application 打出一个不依赖本机 Node/npm 的二进制。应用代码和飞书 SDK 打进 blob；SQLite 用 Node 自带的 `node:sqlite`，不编译原生扩展。需要在 **Node 24** 下执行打包，生成的文件名带上系统和架构，例如 Apple Silicon 上是 `dist/lark-mention-darwin-arm64`。
+
+```bash
+nvm use 24
+npm ci
+npm run package
+./dist/lark-mention-darwin-arm64 --version
+./dist/lark-mention-darwin-arm64 ; echo $?   # 没配环境变量时应为 78
+```
+
+GitHub Actions 在 `macos-14` 上构建这个 arm64 二进制，并把它作为 workflow artifact 上传。推送 `v*` tag 时，同一个文件会挂到对应的 GitHub Release 上。也可以把 Release 里的 `lark-mention-darwin-arm64` 放到仓库的 `dist/` 再跑安装脚本，这样安装阶段不需要 Node。
 
 ## 用 launchd 部署
 
@@ -152,9 +166,9 @@ npm run dev
 bash deploy/install.sh
 ```
 
-脚本会用 nvm 选 Node 24，编译 `dist/`，把 plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到 `~/.local/state/lark-mention/logs/`。
+脚本优先使用 `dist/lark-mention-darwin-arm64`（没有就用 Node 24 现场 `npm run package`），复制到 `~/.local/bin/lark-mention`，再把 plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。LaunchAgent 只启动这个二进制，工作目录是 `~/.local/state/lark-mention`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到该目录的 `logs/`。`PATH` 里仍然要能找到 `codex`（脚本会把当前 `codex` 所在目录加进去）。
 
-卸掉服务（状态目录会留下）：
+卸掉服务（状态目录和 `~/.local/bin/lark-mention` 会留下）：
 
 ```bash
 bash deploy/uninstall.sh

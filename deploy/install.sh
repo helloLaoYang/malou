@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install the 「冯杨的吗喽」 LaunchAgent (cn.mimiron.lark-mention) for the current macOS user.
+# The job runs the single-file executable, not a separate Node install.
 set -euo pipefail
 
 LABEL="cn.mimiron.lark-mention"
@@ -11,41 +12,56 @@ CONFIG_DIR="${HOME_DIR}/.config/lark-mention"
 CONFIG_FILE="${LARK_MENTION_CONFIG:-${CONFIG_DIR}/config.json}"
 PLIST_DEST="${HOME_DIR}/Library/LaunchAgents/${LABEL}.plist"
 TEMPLATE="${ROOT}/deploy/${LABEL}.plist.template"
+INSTALL_BIN="${HOME_DIR}/.local/bin/lark-mention"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "install.sh only supports macOS (launchd)." >&2
   exit 1
 fi
 
-export NVM_DIR="${NVM_DIR:-${HOME_DIR}/.nvm}"
-if [[ -s "${NVM_DIR}/nvm.sh" ]]; then
-  # shellcheck disable=SC1091
-  # nvm is a shell function; sourcing it is the supported way to select Node 24.
-  . "${NVM_DIR}/nvm.sh"
-  nvm use 24
+case "$(uname -m)" in
+  arm64) ARCH_NAME="arm64" ;;
+  x86_64) ARCH_NAME="x64" ;;
+  *)
+    echo "unsupported architecture: $(uname -m). The published binary is darwin-arm64." >&2
+    exit 1
+    ;;
+esac
+
+SRC_BIN="${ROOT}/dist/lark-mention-darwin-${ARCH_NAME}"
+
+if [[ ! -x "${SRC_BIN}" ]]; then
+  export NVM_DIR="${NVM_DIR:-${HOME_DIR}/.nvm}"
+  if [[ -s "${NVM_DIR}/nvm.sh" ]]; then
+    # shellcheck disable=SC1091
+    . "${NVM_DIR}/nvm.sh"
+    nvm use 24
+  fi
+  if ! command -v node >/dev/null 2>&1; then
+    echo "No ${SRC_BIN} and node is not installed." >&2
+    echo "Download the darwin-arm64 artifact into dist/, or install Node 24 and re-run." >&2
+    exit 1
+  fi
+  NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
+  if [[ "${NODE_MAJOR}" -lt 24 ]]; then
+    echo "Node ${NODE_MAJOR} is too old to build the executable. Use Node 24." >&2
+    exit 1
+  fi
+  cd "${ROOT}"
+  if [[ -f package-lock.json ]]; then
+    npm ci
+  else
+    npm install
+  fi
+  npm run package
 fi
 
-NODE_BIN="$(command -v node || true)"
-if [[ -z "${NODE_BIN}" ]]; then
-  echo "node not found. Install Node 24 with nvm, then re-run." >&2
+if [[ ! -x "${SRC_BIN}" ]]; then
+  echo "expected executable at ${SRC_BIN}" >&2
   exit 1
 fi
 
-NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-if [[ "${NODE_MAJOR}" -lt 24 ]]; then
-  echo "Node ${NODE_MAJOR} is too old; this daemon needs Node 24." >&2
-  exit 1
-fi
-
-cd "${ROOT}"
-if [[ -f package-lock.json ]]; then
-  npm ci
-else
-  npm install
-fi
-npm run build
-
-mkdir -p "${STATE_DIR}/logs" "${CONFIG_DIR}" "${HOME_DIR}/Library/LaunchAgents"
+mkdir -p "${STATE_DIR}/logs" "${CONFIG_DIR}" "${HOME_DIR}/Library/LaunchAgents" "$(dirname "${INSTALL_BIN}")"
 if [[ ! -f "${CONFIG_FILE}" ]]; then
   cp "${ROOT}/config.example.json" "${CONFIG_FILE}"
   chmod 600 "${CONFIG_FILE}"
@@ -53,18 +69,21 @@ if [[ ! -f "${CONFIG_FILE}" ]]; then
   exit 78
 fi
 
-NODE_DIR="$(dirname "${NODE_BIN}")"
-PATH_VALUE="${NODE_DIR}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+cp "${SRC_BIN}" "${INSTALL_BIN}"
+chmod +x "${INSTALL_BIN}"
 
-python3 - "${TEMPLATE}" "${PLIST_DEST}" "${NODE_BIN}" "${ROOT}/dist/index.js" "${HOME_DIR}" "${ROOT}" "${PATH_VALUE}" "${CONFIG_FILE}" "${STATE_DIR}" <<'PY'
+PATH_VALUE="/opt/homebrew/bin:/usr/local/bin:${HOME_DIR}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+if command -v codex >/dev/null 2>&1; then
+  PATH_VALUE="$(dirname "$(command -v codex)"):${PATH_VALUE}"
+fi
+
+python3 - "${TEMPLATE}" "${PLIST_DEST}" "${INSTALL_BIN}" "${HOME_DIR}" "${PATH_VALUE}" "${CONFIG_FILE}" "${STATE_DIR}" <<'PY'
 import pathlib, sys
-template, dest, node, entry, home, repo, path_value, config, state = sys.argv[1:]
+template, dest, binary, home, path_value, config, state = sys.argv[1:]
 text = pathlib.Path(template).read_text()
 replacements = {
-    "__NODE__": node,
-    "__ENTRY__": entry,
+    "__BIN__": binary,
     "__HOME__": home,
-    "__REPO__": repo,
     "__PATH__": path_value,
     "__CONFIG__": config,
     "__STATE__": state,
@@ -81,5 +100,6 @@ launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DEST}"
 launchctl enable "gui/${UID_NUM}/${LABEL}" || true
 launchctl kickstart -k "gui/${UID_NUM}/${LABEL}"
 echo "Loaded ${LABEL}."
+echo "Binary: ${INSTALL_BIN}"
 echo "Logs: ${STATE_DIR}/logs/"
 echo "If launchd stops restarting the job, check for exit code 78 (bad config or path)."

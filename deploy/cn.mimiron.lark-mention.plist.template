@@ -6,11 +6,10 @@
 	<string>cn.mimiron.lark-mention</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>__NODE__</string>
-		<string>__ENTRY__</string>
+		<string>__BIN__</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>__REPO__</string>
+	<string>__STATE__</string>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>

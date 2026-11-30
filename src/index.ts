@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { earlyExitCode, shouldStartDaemon, versionText } from "./cli.js";
 import { loadConfig } from "./config.js";
 import { CodexAppServer } from "./codex/client.js";
 import { StdioJsonRpcTransport } from "./codex/transport.js";
@@ -140,8 +141,18 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   });
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";
-if (entry && entry === fileURLToPath(import.meta.url)) {
+function thisModulePath(): string {
+  const url = import.meta.url;
+  if (typeof url !== "string" || url.length === 0) return "";
+  return fileURLToPath(url);
+}
+
+if (shouldStartDaemon(process.argv, process.execPath, thisModulePath())) {
+  const early = earlyExitCode(process.argv);
+  if (early === 0) {
+    process.stdout.write(`${versionText()}\n`);
+    process.exit(early);
+  }
   main().catch((error: unknown) => {
     log("daemon.crashed", { error: error instanceof Error ? error.message : String(error) });
     process.exit(1);
