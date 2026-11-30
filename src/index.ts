@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { CodexAppServer } from "./codex/client.js";
 import { StdioJsonRpcTransport } from "./codex/transport.js";
-import { ConfigError, EXIT_CONFIG } from "./exit.js";
+import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
 import {
@@ -26,9 +26,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   try {
     config = loadConfig(env);
   } catch (error) {
-    if (error instanceof ConfigError) {
-      log("config.invalid", { message: error.message });
-      process.exit(EXIT_CONFIG);
+    const exitCode = exitCodeForStartupError(error);
+    if (exitCode !== undefined) {
+      log("config.invalid", { message: error instanceof Error ? error.message : String(error) });
+      process.exit(exitCode);
     }
     throw error;
   }

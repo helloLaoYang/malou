@@ -88,7 +88,12 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: LoadConfigOptions = 
 
   const allowedRoot = assertDirectory(allowedInput, "CODEX_ALLOWED_ROOT");
   const cwd = assertDirectory(cwdInput, "INFRA_MON_ROOT");
-  resolveInsideRoot(cwd, allowedRoot);
+  try {
+    resolveInsideRoot(cwd, allowedRoot);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(message, { cause: error });
+  }
 
   const bin = pick(env.CODEX_BIN, codex.bin, "codex");
   const binExists = options.binExists ?? executableOnPath;

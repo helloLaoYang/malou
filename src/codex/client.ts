@@ -1,7 +1,7 @@
 import { isRecord, asString } from "../json.js";
 import { VERSION } from "../version.js";
 import { resolveInsideRoot } from "./confine.js";
-import { asWriterLockError, JsonRpcError } from "./errors.js";
+import { asWriterLockError, CodexDisconnectedError, JsonRpcError } from "./errors.js";
 import {
   ApprovalRequest,
   CLIENT_NAME,
@@ -61,6 +61,9 @@ export class CodexAppServer {
       for (const collector of this.collectors) collector.push(method, params);
     });
     options.transport.onServerRequest((method, params) => this.handleServerRequest(method, params));
+    options.transport.onClose((error) => {
+      for (const collector of this.collectors) collector.fail(error);
+    });
   }
 
   get childPid(): number | undefined {
@@ -208,6 +211,7 @@ export class CodexAppServer {
     try {
       return await this.options.transport.request(method, params);
     } catch (error) {
+      if (error instanceof CodexDisconnectedError) throw error;
       const locked = asWriterLockError(error, threadId);
       if (locked) throw locked;
       if (error instanceof JsonRpcError) throw error;
@@ -267,6 +271,7 @@ class TurnCollector {
   private turnId = "";
   private threadId = "";
   private bound = false;
+  private pendingError: Error | undefined;
   private readonly buffered: Array<{ method: string; params: unknown }> = [];
   private readonly texts = new Map<string, string>();
   private textOrder: string[] = [];
@@ -290,8 +295,22 @@ class TurnCollector {
     this.onActivity = onActivity;
     this.onProgress = onProgress;
     this.bound = true;
+    if (this.pendingError) {
+      this.fail(this.pendingError);
+      return;
+    }
     const pending = this.buffered.splice(0);
     for (const item of pending) this.handle(item.method, item.params);
+  }
+
+  fail(error: Error): void {
+    if (this.settled) return;
+    if (!this.bound) {
+      this.pendingError = error;
+      return;
+    }
+    this.settled = true;
+    this.rejectDone(error);
   }
 
   private onActivity: (() => void) | undefined;

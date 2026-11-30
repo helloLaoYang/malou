@@ -22,6 +22,8 @@ export interface TopicBinding {
   title: string;
   created: boolean;
   confirmed: boolean;
+  /** Session id the last confirmation message named. Null until we confirm. */
+  confirmedSessionId: string | null;
 }
 
 export interface JobPatch {
@@ -66,6 +68,7 @@ export class StateStore {
         title TEXT NOT NULL,
         created INTEGER NOT NULL,
         confirmed INTEGER NOT NULL,
+        confirmed_session_id TEXT,
         created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS lock_notices (
@@ -75,6 +78,7 @@ export class StateStore {
         PRIMARY KEY (codex_thread_id, topic_key)
       );
     `);
+    this.ensureBindingColumn();
     this.insertJob = this.db.prepare(`
       INSERT OR IGNORE INTO processed_messages (
         message_id, status, phase, payload_json, topic_key, codex_thread_id, title,
@@ -153,6 +157,8 @@ export class StateStore {
       title: String(row.title),
       created: Number(row.created) === 1,
       confirmed: Number(row.confirmed) === 1,
+      confirmedSessionId:
+        row.confirmed_session_id == null ? null : String(row.confirmed_session_id),
     };
   }
 
@@ -160,13 +166,14 @@ export class StateStore {
     this.db
       .prepare(
         `INSERT INTO topic_bindings (
-           feishu_thread_id, codex_thread_id, title, created, confirmed, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?)
+           feishu_thread_id, codex_thread_id, title, created, confirmed, confirmed_session_id, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(feishu_thread_id) DO UPDATE SET
            codex_thread_id = excluded.codex_thread_id,
            title = excluded.title,
            created = excluded.created,
-           confirmed = excluded.confirmed`,
+           confirmed = excluded.confirmed,
+           confirmed_session_id = excluded.confirmed_session_id`,
       )
       .run(
         binding.feishuThreadId,
@@ -174,6 +181,7 @@ export class StateStore {
         binding.title,
         binding.created ? 1 : 0,
         binding.confirmed ? 1 : 0,
+        binding.confirmedSessionId,
         Date.now(),
       );
     this.appendEvent("topic.bound", {
@@ -209,6 +217,14 @@ export class StateStore {
 
   close(): void {
     this.db.close();
+  }
+
+  private ensureBindingColumn(): void {
+    const columns = this.db.prepare("PRAGMA table_info(topic_bindings)").all() as Array<{
+      name: string;
+    }>;
+    if (columns.some((column) => column.name === "confirmed_session_id")) return;
+    this.db.exec("ALTER TABLE topic_bindings ADD COLUMN confirmed_session_id TEXT");
   }
 }
 

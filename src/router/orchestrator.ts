@@ -1,5 +1,11 @@
-import { asWriterLockError } from "../codex/errors.js";
-import { confirmationMessage, CONFIRMATION_LEAD, LOCK_NOTICE, RESTART_NOTICE } from "../copy.js";
+import { asWriterLockError, CodexDisconnectedError } from "../codex/errors.js";
+import {
+  confirmationMessage,
+  CONFIRMATION_LEAD,
+  DISCONNECT_NOTICE,
+  LOCK_NOTICE,
+  RESTART_NOTICE,
+} from "../copy.js";
 import { filterInbound } from "../feishu/filter.js";
 import type { InboundMessage } from "../feishu/events.js";
 import { decideRoute, type ThreadRoute } from "../feishu/routing.js";
@@ -12,6 +18,7 @@ import { extractIssueRefs, primaryIssueNumber } from "../session/issues.js";
 import type { StateStore, TopicBinding } from "../session/store.js";
 import { formatSessionTitle, sanitizeSummary } from "../session/title.js";
 import { timeoutNotice, TurnWatchdog } from "../turn/timeout.js";
+import { planConfirmation } from "./confirm.js";
 import { buildTurnPrompt } from "./prompt.js";
 
 export interface TopicMessage {
@@ -249,13 +256,19 @@ export class Orchestrator {
         await this.queueForLock(message, binding.codexThreadId, binding.feishuThreadId);
         return "blocked";
       }
-      const continuing = binding.confirmed;
-      if (!binding.confirmed) {
-        await this.postConfirmation(message, route, {
-          id: binding.codexThreadId,
-          title: binding.title,
-          created: binding.created,
-        });
+      const plan = await this.confirmationPlan(binding, route);
+      const continuing = plan === "skip";
+      if (plan === "reconfirm") {
+        await this.postConfirmation(
+          message,
+          route,
+          {
+            id: binding.codexThreadId,
+            title: binding.title,
+            created: binding.created,
+          },
+          true,
+        );
       }
       await this.react(message);
       try {
@@ -360,17 +373,36 @@ export class Orchestrator {
         issueTitle: null,
       };
     }
-    const issueTitle =
-      issueNumber !== undefined ? await this.options.github.fetchIssueTitle(issueNumber) : null;
+    let issueTitle: string | null = null;
+    if (issueNumber !== undefined) {
+      try {
+        issueTitle = await this.options.github.fetchIssueTitle(issueNumber);
+      } catch (error) {
+        this.log("github.issue_title_failed", {
+          issue: issueNumber,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        issueTitle = null;
+      }
+    }
     const sessions = await this.options.codex.listSessions();
-    const matched = await this.options.classifier.match(
-      {
-        topicText: corpus,
-        issueRefs: refs.map((ref) => ref.number),
-        ...(issueTitle ? { issueTitle } : {}),
-      },
-      sessions.map((session) => ({ threadId: session.id, title: session.title })),
-    );
+    let matched: string | null = null;
+    try {
+      matched = await this.options.classifier.match(
+        {
+          topicText: corpus,
+          issueRefs: refs.map((ref) => ref.number),
+          ...(issueTitle ? { issueTitle } : {}),
+        },
+        sessions.map((session) => ({ threadId: session.id, title: session.title })),
+      );
+    } catch (error) {
+      this.log("matcher.classifier_failed", {
+        message_id: message.messageId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      matched = null;
+    }
     if (matched && sessions.some((session) => session.id === matched)) {
       const title = sessions.find((session) => session.id === matched)?.title ?? "已有会话";
       this.options.store.updateJob(message.messageId, {
@@ -396,17 +428,48 @@ export class Orchestrator {
     return { id: created.id, title, created: true, issueNumber, issueTitle };
   }
 
+  private async confirmationPlan(
+    binding: TopicBinding,
+    route: ThreadRoute,
+  ): Promise<"skip" | "reconfirm"> {
+    let topicMessages: Array<{ text: string }> = [];
+    if (route.kind === "existing-topic") {
+      try {
+        topicMessages = await this.options.feishu.listTopicMessages(route.threadId);
+      } catch (error) {
+        this.log("feishu.topic_list_failed", {
+          thread_id: route.threadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return planConfirmation({
+      confirmed: binding.confirmed,
+      confirmedSessionId: binding.confirmedSessionId,
+      boundSessionId: binding.codexThreadId,
+      boundTitle: binding.title,
+      topicMessages,
+    });
+  }
+
   private async postConfirmation(
     message: InboundMessage,
     route: ThreadRoute,
     choice: Pick<SessionChoice, "id" | "title" | "created">,
+    force = false,
   ): Promise<void> {
     const known =
       (route.kind === "existing-topic" ? route.threadId : undefined) ??
       this.options.store.getJob(message.messageId)?.topicKey ??
       undefined;
     const existing = known ? this.options.store.getBinding(known) : undefined;
-    if (existing?.confirmed) return;
+    if (
+      !force &&
+      existing?.confirmed &&
+      (existing.confirmedSessionId ?? existing.codexThreadId) === choice.id
+    ) {
+      return;
+    }
     const anchor = message.rootId || message.messageId;
     const reply = await this.options.feishu.replyInThread(
       anchor,
@@ -421,6 +484,7 @@ export class Orchestrator {
       title: choice.title,
       created: choice.created,
       confirmed: true,
+      confirmedSessionId: choice.id,
     };
     this.options.store.upsertBinding(binding);
     this.options.store.updateJob(message.messageId, { topicKey, codexThreadId: choice.id });
@@ -461,6 +525,7 @@ export class Orchestrator {
         title: choice.title,
         created: choice.created,
         confirmed: false,
+        confirmedSessionId: null,
       });
     }
     this.options.store.updateJob(message.messageId, {
@@ -493,29 +558,46 @@ export class Orchestrator {
     });
     watchdog.start();
     let lastProgress = 0;
-    const result = await this.options.codex.resumeAndRun({
-      threadId,
-      cwd: this.options.cwd,
-      text: prompt,
-      onActivity: () => watchdog.markActivity(),
-      onSubmitted: () => {
-        this.options.store.updateJob(message.messageId, {
-          phase: "submitted",
-          codexThreadId: threadId,
-        });
-      },
-      onProgress: async (line) => {
-        const now = this.now().getTime();
-        if (now - lastProgress < this.options.progressIntervalMs) return;
-        lastProgress = now;
+    let result: { status: string; text: string; stopped: "idle" | "hard" | null };
+    try {
+      result = await this.options.codex.resumeAndRun({
+        threadId,
+        cwd: this.options.cwd,
+        text: prompt,
+        onActivity: () => watchdog.markActivity(),
+        onSubmitted: () => {
+          this.options.store.updateJob(message.messageId, {
+            phase: "submitted",
+            codexThreadId: threadId,
+          });
+        },
+        onProgress: async (line) => {
+          const now = this.now().getTime();
+          if (now - lastProgress < this.options.progressIntervalMs) return;
+          lastProgress = now;
+          await this.options.feishu.replyInThread(
+            message.messageId,
+            `进度：${line}`,
+            feishuUuid(`progress:${message.messageId}:${now}`),
+          );
+        },
+        shouldStop: () => watchdog.poll(),
+      });
+    } catch (error) {
+      if (error instanceof CodexDisconnectedError) {
         await this.options.feishu.replyInThread(
           message.messageId,
-          `进度：${line}`,
-          feishuUuid(`progress:${message.messageId}:${now}`),
+          DISCONNECT_NOTICE,
+          feishuUuid(`disconnect:${message.messageId}`),
         );
-      },
-      shouldStop: () => watchdog.poll(),
-    });
+        this.log("router.app_server_disconnected", {
+          message_id: message.messageId,
+          thread_id: threadId,
+        });
+        return;
+      }
+      throw error;
+    }
     if (result.stopped) {
       this.log("router.turn_timeout", {
         reason: result.stopped,

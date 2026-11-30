@@ -1,12 +1,18 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexAppServer } from "../src/codex/client.js";
-import { JsonRpcError } from "../src/codex/errors.js";
+import { CodexDisconnectedError, JsonRpcError } from "../src/codex/errors.js";
 import { CodexMethod } from "../src/codex/methods.js";
-import type { JsonRpcTransport, ServerRequestHandler } from "../src/codex/transport.js";
+import {
+  CODEX_APP_SERVER_ARGS,
+  StdioJsonRpcTransport,
+  type JsonRpcTransport,
+  type ServerRequestHandler,
+} from "../src/codex/transport.js";
 import { parseIncomingLine } from "../src/codex/protocol.js";
 
 const dirs: string[] = [];
@@ -20,8 +26,11 @@ class FakeTransport implements JsonRpcTransport {
   readonly childPid = 42;
   note: ((method: string, params: unknown) => void) | undefined;
   server: ServerRequestHandler | undefined;
+  closed: ((error: CodexDisconnectedError) => void) | undefined;
   failResume = false;
   completeOnStart = true;
+  disconnectAfterStart = false;
+  failTurn = false;
 
   async request(method: string, params: unknown): Promise<unknown> {
     this.requests.push({ method, params });
@@ -41,6 +50,11 @@ class FakeTransport implements JsonRpcTransport {
       return { thread: { id: "thr_1" } };
     }
     if (method === CodexMethod.turnStart) {
+      if (this.failTurn) throw new Error("turn failed before completion");
+      if (this.disconnectAfterStart) {
+        queueMicrotask(() => this.closed?.(new CodexDisconnectedError("codex app-server exited")));
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      }
       if (this.completeOnStart) {
         queueMicrotask(() => {
           this.note?.("item/completed", {
@@ -81,7 +95,34 @@ class FakeTransport implements JsonRpcTransport {
     this.server = handler;
   }
 
+  onClose(handler: (error: CodexDisconnectedError) => void): void {
+    this.closed = handler;
+  }
+
   async close(): Promise<void> {}
+}
+
+function fakeChildProcess(): unknown {
+  const stdout = new EventEmitter() as EventEmitter & { setEncoding: () => void };
+  const stderr = new EventEmitter() as EventEmitter & { setEncoding: () => void };
+  stdout.setEncoding = () => undefined;
+  stderr.setEncoding = () => undefined;
+  return {
+    pid: 7,
+    stdout,
+    stderr,
+    stdin: { write() {}, end() {} },
+    on() {
+      return this;
+    },
+    once() {
+      return this;
+    },
+    kill() {},
+    exitCode: null,
+    signalCode: null,
+    killed: false,
+  };
 }
 
 function project(): string {
@@ -183,6 +224,71 @@ describe("Codex app-server client", () => {
       { method: "turn/interrupt", params: { threadId: "thr_1", turnId: "turn_1" } },
     ]);
     expect(running.requests.at(-1)?.method).toBe("thread/unsubscribe");
+  });
+
+  it("sends sandbox networkAccess true on every turn/start", async () => {
+    const root = project();
+    const transport = new FakeTransport();
+    const client = new CodexAppServer({
+      transport,
+      allowedRoot: root,
+      pollMs: 1,
+      sleeper: { sleep: async () => undefined },
+    });
+    await client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "第一轮" });
+    await client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "第二轮" });
+    const turns = transport.requests.filter((request) => request.method === "turn/start");
+    expect(turns).toHaveLength(2);
+    for (const turn of turns) {
+      expect(turn.params).toMatchObject({
+        sandboxPolicy: { type: "workspaceWrite", networkAccess: true, writableRoots: [root] },
+      });
+    }
+  });
+
+  it("spawns only codex app-server, so codex exec is impossible", () => {
+    expect([...CODEX_APP_SERVER_ARGS]).toEqual(["app-server"]);
+    const spawnImpl = vi.fn(() => fakeChildProcess());
+    new StdioJsonRpcTransport({
+      bin: "codex",
+      spawnImpl: spawnImpl as never,
+    });
+    expect(spawnImpl).toHaveBeenCalledWith("codex", ["app-server"], expect.any(Object));
+    expect(spawnImpl.mock.calls.flat()).not.toContain("exec");
+  });
+
+  it("releases our writer lock after a failed turn", async () => {
+    const root = project();
+    const transport = new FakeTransport();
+    transport.failTurn = true;
+    const client = new CodexAppServer({
+      transport,
+      allowedRoot: root,
+      pollMs: 1,
+      sleeper: { sleep: async () => undefined },
+    });
+    await expect(
+      client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "继续" }),
+    ).rejects.toThrow(/turn failed/);
+    expect(transport.requests.map((request) => request.method)).toContain("thread/unsubscribe");
+    expect(transport.requests.map((request) => request.method)).not.toContain("thread/fork");
+  });
+
+  it("releases the lock when app-server disconnects mid-turn", async () => {
+    const root = project();
+    const transport = new FakeTransport();
+    transport.disconnectAfterStart = true;
+    const client = new CodexAppServer({
+      transport,
+      allowedRoot: root,
+      pollMs: 1,
+      sleeper: { sleep: async () => undefined },
+    });
+    await expect(
+      client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "继续" }),
+    ).rejects.toBeInstanceOf(CodexDisconnectedError);
+    expect(transport.requests.map((request) => request.method)).toContain("thread/unsubscribe");
+    expect(transport.requests.map((request) => request.method)).not.toContain("thread/fork");
   });
 
   it("declines approvals whose cwd leaves the allowed root", async () => {

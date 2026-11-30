@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 
 import { log } from "../logging.js";
-import { JsonRpcError } from "./errors.js";
+import { CodexDisconnectedError, JsonRpcError } from "./errors.js";
 import { LineBuffer, type Incoming, type JsonRpcId } from "./protocol.js";
 
 export type ServerRequestHandler = (method: string, params: unknown) => Promise<unknown>;
@@ -11,9 +11,13 @@ export interface JsonRpcTransport {
   notify(method: string, params: unknown): Promise<void>;
   onNotification(handler: (method: string, params: unknown) => void): void;
   onServerRequest(handler: ServerRequestHandler): void;
+  onClose(handler: (error: CodexDisconnectedError) => void): void;
   close(): Promise<void>;
   readonly childPid: number | undefined;
 }
+
+/** The only Codex entrypoint this daemon spawns. `codex exec` is not an argument we ever pass. */
+export const CODEX_APP_SERVER_ARGS = ["app-server"] as const;
 
 export interface SpawnFn {
   (
@@ -34,6 +38,7 @@ export class StdioJsonRpcTransport implements JsonRpcTransport {
   private nextId = 1;
   private notificationHandler: ((method: string, params: unknown) => void) | undefined;
   private serverRequestHandler: ServerRequestHandler | undefined;
+  private closeHandler: ((error: CodexDisconnectedError) => void) | undefined;
   private closed = false;
 
   constructor(options: {
@@ -45,7 +50,7 @@ export class StdioJsonRpcTransport implements JsonRpcTransport {
     const spawnImpl = options.spawnImpl ?? defaultSpawn;
     const env = { ...(options.env ?? process.env) };
     if (options.codexHome) env.CODEX_HOME = options.codexHome;
-    this.proc = spawnImpl(options.bin, ["app-server"], { env });
+    this.proc = spawnImpl(options.bin, [...CODEX_APP_SERVER_ARGS], { env });
     this.childPid = this.proc.pid;
     this.proc.stdout.setEncoding("utf8");
     this.proc.stderr.setEncoding("utf8");
@@ -100,6 +105,10 @@ export class StdioJsonRpcTransport implements JsonRpcTransport {
     this.serverRequestHandler = handler;
   }
 
+  onClose(handler: (error: CodexDisconnectedError) => void): void {
+    this.closeHandler = handler;
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -150,7 +159,10 @@ export class StdioJsonRpcTransport implements JsonRpcTransport {
   }
 
   private rejectAll(error: Error): void {
-    for (const pending of this.pending.values()) pending.reject(error);
+    const disconnected =
+      error instanceof CodexDisconnectedError ? error : new CodexDisconnectedError(error.message);
+    this.closeHandler?.(disconnected);
+    for (const pending of this.pending.values()) pending.reject(disconnected);
     this.pending.clear();
   }
 }

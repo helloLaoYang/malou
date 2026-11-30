@@ -10,6 +10,13 @@ export class WriterLockBusyError extends Error {
   }
 }
 
+export class CodexDisconnectedError extends Error {
+  constructor(message = "codex app-server disconnected") {
+    super(message);
+    this.name = "CodexDisconnectedError";
+  }
+}
+
 export class JsonRpcError extends Error {
   readonly code: number;
   readonly data: unknown;
