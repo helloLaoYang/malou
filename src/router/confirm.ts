@@ -20,16 +20,22 @@ export function planConfirmation(input: {
   if (input.confirmedSessionId !== null && input.confirmedSessionId !== input.boundSessionId) {
     return "reconfirm";
   }
-  if (confirmationReadBackMismatch(input.topicMessages, input.boundTitle)) return "reconfirm";
+  if (confirmationReadBackMismatch(input.topicMessages, input.boundSessionId)) return "reconfirm";
   return "skip";
 }
 
+/**
+ * Only a read-back that names a different Codex session id is a mismatch.
+ * Older wording in the topic must not make every later message post another 已读.
+ */
 export function confirmationReadBackMismatch(
   messages: readonly ConfirmationMessage[],
-  title: string,
+  boundSessionId: string,
 ): boolean {
   const notes = messages.filter((message) => message.text.includes(CONFIRMATION_LEAD));
   const latest = notes.at(-1);
-  if (!latest || !title) return false;
-  return !latest.text.includes(title);
+  if (!latest || !boundSessionId) return false;
+  const named = latest.text.match(/Codex session:\s*(\S+)/);
+  if (!named?.[1]) return false;
+  return named[1] !== boundSessionId;
 }

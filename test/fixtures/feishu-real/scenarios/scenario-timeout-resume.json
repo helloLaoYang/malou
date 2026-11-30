@@ -1,0 +1,398 @@
+{
+  "id": "scenario-timeout-resume",
+  "title": "#1154 约 20 分钟超时断开后在同一话题继续",
+  "scenario_tags": [
+    "app-server-disconnect-20min-timeout",
+    "resume-after-timeout",
+    "precheck-failed",
+    "ack-skipped-same-session"
+  ],
+  "related_topic": "topic-1154-device-detail",
+  "root_message_id": "mid_1154_root",
+  "continue_message_id": "mid_1154_continue",
+  "session_id": "sess_codex_1154",
+  "historical_timeout": {
+    "session_ack_at": {
+      "iso": "2026-11-16T15:14:06+08:00",
+      "label": "2026-11-16 15:14:06 Asia/Shanghai",
+      "epoch_ms": 1794813246190
+    },
+    "disconnect_reported_at": {
+      "iso": "2026-11-16T15:34:04+08:00",
+      "label": "2026-11-16 15:34:04 Asia/Shanghai",
+      "epoch_ms": 1794814444552
+    },
+    "elapsed_ms_after_ack": 1198362,
+    "elapsed_minutes_after_ack": 19.97,
+    "error": "Codex app-server 连接中断：Codex app-server disconnected",
+    "continue_reply_key": ":resume-after-timeout",
+    "note": "这是历史 20 分钟超时。新规则为空闲 30 分钟、最长 4 小时。"
+  },
+  "events": [
+    {
+      "at": {
+        "iso": "2026-11-16T15:09:08+08:00",
+        "label": "2026-11-16 15:09:08 Asia/Shanghai",
+        "epoch_ms": 1794812948689
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_1154_root",
+      "reason": "accepted",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 63,
+      "mention_ids": [
+        "bot_malou"
+      ],
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:09:08+08:00",
+        "label": "2026-11-16 15:09:08 Asia/Shanghai",
+        "epoch_ms": 1794812948690
+      },
+      "code": "listener.event_accepted",
+      "message_id": "mid_1154_root",
+      "reason": "accepted",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 63,
+      "mention_ids": [
+        "bot_malou"
+      ],
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:09:08+08:00",
+        "label": "2026-11-16 15:09:08 Asia/Shanghai",
+        "epoch_ms": 1794812948693
+      },
+      "code": "message.live_resume",
+      "message_id": "mid_1154_root",
+      "stage": "queued",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:09:17+08:00",
+        "label": "2026-11-16 15:09:17 Asia/Shanghai",
+        "epoch_ms": 1794812957671
+      },
+      "code": "message.precheck_failed",
+      "message_id": "mid_1154_root",
+      "error": "command_failed",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:13:51+08:00",
+        "label": "2026-11-16 15:13:51 Asia/Shanghai",
+        "epoch_ms": 1794813231746
+      },
+      "code": "message.live_resume",
+      "message_id": "mid_1154_root",
+      "stage": "queued",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:14:03+08:00",
+        "label": "2026-11-16 15:14:03 Asia/Shanghai",
+        "epoch_ms": 1794813243033
+      },
+      "code": "message.routed",
+      "message_id": "mid_1154_root",
+      "reason": "No confident title match (confidence 0.12 < 0.7): 消息指向 Issue #1154，但候选线程中没有对应 Issue；其他 Issue/PR 编号均不匹配。",
+      "action": "new",
+      "has_thread": false,
+      "used_model": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:14:03+08:00",
+        "label": "2026-11-16 15:14:03 Asia/Shanghai",
+        "epoch_ms": 1794813243043
+      },
+      "code": "codex.planned",
+      "message_id": "mid_1154_root",
+      "action": "create",
+      "has_thread": false,
+      "cwd": "/Users/user_owner/.workspace/infra-mon"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:14:03+08:00",
+        "label": "2026-11-16 15:14:03 Asia/Shanghai",
+        "epoch_ms": 1794813243045
+      },
+      "code": "codex.started",
+      "message_id": "mid_1154_root",
+      "action": "create",
+      "has_thread": false,
+      "runner": "app-server"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:14:04+08:00",
+        "label": "2026-11-16 15:14:04 Asia/Shanghai",
+        "epoch_ms": 1794813244353
+      },
+      "code": "codex.session",
+      "message_id": "mid_1154_root",
+      "session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:34:03+08:00",
+        "label": "2026-11-16 15:34:03 Asia/Shanghai",
+        "epoch_ms": 1794814443087
+      },
+      "code": "message.blocked",
+      "message_id": "mid_1154_root",
+      "error": "Codex app-server 连接中断：Codex app-server disconnected",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:39:48+08:00",
+        "label": "2026-11-16 15:39:48 Asia/Shanghai",
+        "epoch_ms": 1794814788659
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_1154_continue",
+      "reason": "accepted",
+      "thread_id": "thread_1154",
+      "root_id": "mid_1154_root",
+      "reply_to": "mid_1154_root",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 11,
+      "mention_ids": [
+        "bot_malou"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:39:48+08:00",
+        "label": "2026-11-16 15:39:48 Asia/Shanghai",
+        "epoch_ms": 1794814788662
+      },
+      "code": "listener.event_accepted",
+      "message_id": "mid_1154_continue",
+      "reason": "accepted",
+      "thread_id": "thread_1154",
+      "root_id": "mid_1154_root",
+      "reply_to": "mid_1154_root",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 11,
+      "mention_ids": [
+        "bot_malou"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:39:48+08:00",
+        "label": "2026-11-16 15:39:48 Asia/Shanghai",
+        "epoch_ms": 1794814788667
+      },
+      "code": "message.live_resume",
+      "message_id": "mid_1154_continue",
+      "stage": "queued",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:40:05+08:00",
+        "label": "2026-11-16 15:40:05 Asia/Shanghai",
+        "epoch_ms": 1794814805453
+      },
+      "code": "codex.session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:40:05+08:00",
+        "label": "2026-11-16 15:40:05 Asia/Shanghai",
+        "epoch_ms": 1794814805458
+      },
+      "code": "message.routed",
+      "message_id": "mid_1154_continue",
+      "reason": "Continuing the single session already bound to this Feishu topic",
+      "action": "continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false,
+      "used_model": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:40:05+08:00",
+        "label": "2026-11-16 15:40:05 Asia/Shanghai",
+        "epoch_ms": 1794814805462
+      },
+      "code": "codex.planned",
+      "message_id": "mid_1154_continue",
+      "action": "resume",
+      "has_thread": false,
+      "cwd": "/Users/user_owner/.workspace/infra-mon"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:40:05+08:00",
+        "label": "2026-11-16 15:40:05 Asia/Shanghai",
+        "epoch_ms": 1794814805463
+      },
+      "code": "codex.started",
+      "message_id": "mid_1154_continue",
+      "action": "resume",
+      "previous_session_id": "sess_codex_1154",
+      "has_thread": false,
+      "runner": "app-server"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T15:40:07+08:00",
+        "label": "2026-11-16 15:40:07 Asia/Shanghai",
+        "epoch_ms": 1794814807205
+      },
+      "code": "codex.session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "previous_session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:00:05+08:00",
+        "label": "2026-11-16 16:00:05 Asia/Shanghai",
+        "epoch_ms": 1794816005596
+      },
+      "code": "message.blocked",
+      "message_id": "mid_1154_continue",
+      "error": "Codex app-server 连接中断：Codex app-server disconnected",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:04:01+08:00",
+        "label": "2026-11-16 16:04:01 Asia/Shanghai",
+        "epoch_ms": 1794816241243
+      },
+      "code": "message.live_resume",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "stage": "routed",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:04:01+08:00",
+        "label": "2026-11-16 16:04:01 Asia/Shanghai",
+        "epoch_ms": 1794816241250
+      },
+      "code": "codex.planned",
+      "message_id": "mid_1154_continue",
+      "action": "resume",
+      "has_thread": false,
+      "cwd": "/Users/user_owner/.workspace/infra-mon"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:04:01+08:00",
+        "label": "2026-11-16 16:04:01 Asia/Shanghai",
+        "epoch_ms": 1794816241251
+      },
+      "code": "codex.started",
+      "message_id": "mid_1154_continue",
+      "action": "resume",
+      "previous_session_id": "sess_codex_1154",
+      "has_thread": false,
+      "runner": "app-server"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:04:02+08:00",
+        "label": "2026-11-16 16:04:02 Asia/Shanghai",
+        "epoch_ms": 1794816242343
+      },
+      "code": "codex.session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "previous_session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:04:02+08:00",
+        "label": "2026-11-16 16:04:02 Asia/Shanghai",
+        "epoch_ms": 1794816242345
+      },
+      "code": "message.ack_skipped_same_session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:16:35+08:00",
+        "label": "2026-11-16 16:16:35 Asia/Shanghai",
+        "epoch_ms": 1794816995988
+      },
+      "code": "codex.session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "previous_session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:16:35+08:00",
+        "label": "2026-11-16 16:16:35 Asia/Shanghai",
+        "epoch_ms": 1794816995990
+      },
+      "code": "message.ack_skipped_same_session",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:16:36+08:00",
+        "label": "2026-11-16 16:16:36 Asia/Shanghai",
+        "epoch_ms": 1794816996054
+      },
+      "code": "codex.finished",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false,
+      "runner": "app-server",
+      "model": "gpt-6.1-sol",
+      "effort": "xhigh"
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T16:16:42+08:00",
+        "label": "2026-11-16 16:16:42 Asia/Shanghai",
+        "epoch_ms": 1794817002844
+      },
+      "code": "message.sent",
+      "message_id": "mid_1154_continue",
+      "session_id": "sess_codex_1154",
+      "has_thread": false,
+      "reply_id": "mid_035"
+    }
+  ],
+  "expected_behavior_new_rules": [
+    "空闲 30 分钟视为卡住，最长不超过 4 小时。可用本夹具测试「超时/断开后用户在同一话题再次 @」。",
+    "再次 @ 时应 resume 原会话（不要新建），只点 Get 表情，在话题内交付结果。",
+    "precheck_failed（command_failed）不应导致丢掉这条提及；应可重试或给出明确失败说明。",
+    "同会话已确认过后，可跳过重复的「已读，已关联」文本（历史有 ack_skipped_same_session）；新规则下本来就不发这条文本。"
+  ]
+}

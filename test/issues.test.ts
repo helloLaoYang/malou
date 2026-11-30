@@ -24,6 +24,14 @@ describe("extractIssueRefs", () => {
     expect(primaryIssueNumber(refs, "mimironhz/issues")).toBe(831);
   });
 
+  it("keeps the GitHub URL when the same number was also written as a hash", () => {
+    const refs = extractIssueRefs(
+      "已处理：#1165、#1166、#1167。后续在 #1166 跟进。https://github.com/mimironhz/issues/issues/1166",
+    );
+    expect(primaryIssueNumber(refs, "mimironhz/issues")).toBe(1166);
+    expect(refs.find((ref) => ref.number === 1166)?.kind).toBe("issue");
+  });
+
   it("falls back to a bare hash when no URL matches the repo", () => {
     const refs = extractIssueRefs("https://github.com/other/repo/issues/9 请看 #830");
     expect(primaryIssueNumber(refs, "mimironhz/issues")).toBe(830);

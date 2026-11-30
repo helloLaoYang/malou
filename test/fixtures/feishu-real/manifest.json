@@ -1,0 +1,395 @@
+{
+  "generated_at": "2026-11-30T16:50:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "source": "read-only local state; no Feishu API calls",
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "topics": [
+    {
+      "id": "topic-830-personnel",
+      "title": "人员管理 #830 / 发布到测试环境",
+      "file": "topics/topic-830-personnel.json",
+      "era": [
+        "opencode",
+        "lark-mention"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "ambiguous-session",
+        "writer-lock-conflict",
+        "resume-fallback-create",
+        "sandbox-policy-error",
+        "blocked-notice-failed",
+        "reprocess-duplicate",
+        "title-match-issue-830",
+        "legacy-opencode-session",
+        "wrong-session-correction",
+        "old-ack-message-already-associated"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 6,
+        "timeline_events": 68,
+        "messages": 32,
+        "sessions": 2
+      },
+      "issues": [
+        830
+      ],
+      "prs": [
+        1152
+      ]
+    },
+    {
+      "id": "topic-1154-device-detail",
+      "title": "#1154 设备名称跳转详情（主群提及开题 + 超时后续）",
+      "file": "topics/topic-1154-device-detail.json",
+      "era": [
+        "lark-mention"
+      ],
+      "scenario_tags": [
+        "main-group-mention-opens-topic",
+        "no-title-match-create-session",
+        "old-title-format-feishu-mention-timestamp",
+        "precheck-failed",
+        "app-server-disconnect-20min-timeout",
+        "resume-after-timeout",
+        "continue-bound-session",
+        "ack-skipped-same-session",
+        "ci-chrome-verification-followup"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 3,
+        "timeline_events": 61,
+        "messages": 8,
+        "sessions": 1
+      },
+      "issues": [
+        1154
+      ],
+      "prs": [
+        1158
+      ]
+    },
+    {
+      "id": "topic-1166-datepicker",
+      "title": "#1166 / #1167 设备档案时间选择器",
+      "file": "topics/topic-1166-datepicker.json",
+      "era": [
+        "lark-mention"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "multi-issue-numbers-in-one-message",
+        "mentioned-together-with-user",
+        "create-or-bind-session",
+        "continue-bound-session",
+        "ci-chrome-verification-followup"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 3,
+        "timeline_events": 51,
+        "messages": 9,
+        "sessions": 1
+      },
+      "issues": [
+        1165,
+        1166,
+        1167
+      ],
+      "prs": []
+    },
+    {
+      "id": "topic-exam-training",
+      "title": "考试培训 open issues 话题",
+      "file": "topics/topic-exam-training.json",
+      "era": [
+        "lark-mention"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "many-issue-numbers-in-one-message",
+        "close-accepted-issues-followup",
+        "session-missing-from-index"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 2,
+        "timeline_events": 36,
+        "messages": 7,
+        "sessions": 1
+      },
+      "issues": [
+        1171,
+        1195,
+        1199,
+        960,
+        957,
+        963,
+        959,
+        961,
+        969,
+        852,
+        853,
+        875,
+        876,
+        877,
+        808,
+        857,
+        460,
+        519,
+        479,
+        679
+      ],
+      "prs": []
+    },
+    {
+      "id": "topic-qrcode-950",
+      "title": "二维码重构 / 园区 type=10 空响应",
+      "file": "topics/topic-qrcode-950.json",
+      "era": [
+        "lark-mention"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "resume-session-with-non-feishu-title",
+        "short-followups-done",
+        "multiple-continues-same-topic"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 4,
+        "timeline_events": 90,
+        "messages": 22,
+        "sessions": 1
+      },
+      "issues": [
+        950
+      ],
+      "prs": []
+    },
+    {
+      "id": "topic-pr-verification",
+      "title": "统计待人工验证的 PR / 合并入 ci-testing",
+      "file": "topics/topic-pr-verification.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "main-group-mention-opens-topic",
+        "legacy-opencode",
+        "multi-turn-same-topic",
+        "recovery-after-unknown-prompt-outcome",
+        "casual-followup"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 6,
+        "timeline_events": 0,
+        "messages": 6,
+        "sessions": 1
+      },
+      "issues": [],
+      "prs": [
+        1030,
+        1031,
+        958
+      ]
+    },
+    {
+      "id": "topic-950-schema",
+      "title": "#950 自定义 schema mimiron://",
+      "file": "topics/topic-950-schema.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "legacy-opencode",
+        "mentioned-by-groot"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 1,
+        "timeline_events": 0,
+        "messages": 3,
+        "sessions": 1
+      },
+      "issues": [
+        950
+      ],
+      "prs": []
+    },
+    {
+      "id": "topic-rebuild-ci-testing",
+      "title": "重建 ci-testing 并合并 QA-ready PR",
+      "file": "topics/topic-rebuild-ci-testing.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "main-group-mention-opens-topic",
+        "legacy-opencode",
+        "followup-in-new-thread"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 2,
+        "timeline_events": 0,
+        "messages": 2,
+        "sessions": 1
+      },
+      "issues": [],
+      "prs": []
+    },
+    {
+      "id": "topic-rebuild-ci-testing-user-d",
+      "title": "另一用户同样要求重建 ci-testing",
+      "file": "topics/topic-rebuild-ci-testing-user-d.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "main-group-mention",
+        "legacy-opencode",
+        "possibly-no-thread-recorded"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 1,
+        "timeline_events": 0,
+        "messages": 1,
+        "sessions": 1
+      },
+      "issues": [],
+      "prs": []
+    },
+    {
+      "id": "topic-diagrams",
+      "title": "查询 issues/PR 是否涉及 /diagrams",
+      "file": "topics/topic-diagrams.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "main-group-mention-opens-topic",
+        "legacy-opencode",
+        "bare-mention-followup"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 2,
+        "timeline_events": 0,
+        "messages": 2,
+        "sessions": 2
+      },
+      "issues": [],
+      "prs": []
+    },
+    {
+      "id": "topic-mobile-explore",
+      "title": "先探索汇总当前移动端页面",
+      "file": "topics/topic-mobile-explore.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "legacy-opencode"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 1,
+        "timeline_events": 0,
+        "messages": 2,
+        "sessions": 1
+      },
+      "issues": [],
+      "prs": []
+    },
+    {
+      "id": "topic-1087-bug",
+      "title": "#1087 测试与根因 / 会话关联错误后新建",
+      "file": "topics/topic-1087-bug.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "in-thread-mention",
+        "legacy-opencode",
+        "wrong-session-user-asks-new-session",
+        "explicit-new-session-request"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 2,
+        "timeline_events": 16,
+        "messages": 3,
+        "sessions": 1
+      },
+      "issues": [
+        1087
+      ],
+      "prs": []
+    },
+    {
+      "id": "topic-pwchrome",
+      "title": "Playwright → Chrome 链路验证 PWCHROME-20261113-A",
+      "file": "topics/topic-pwchrome.json",
+      "era": [
+        "opencode"
+      ],
+      "scenario_tags": [
+        "main-group-mention-opens-topic",
+        "legacy-opencode",
+        "multi-turn-verification",
+        "instruction-change-mid-topic"
+      ],
+      "message_text_included": true,
+      "stats": {
+        "jobs": 3,
+        "timeline_events": 0,
+        "messages": 3,
+        "sessions": 1
+      },
+      "issues": [],
+      "prs": []
+    }
+  ],
+  "scenarios": [
+    "scenarios/scenario-ambiguous-and-fallback.json",
+    "scenarios/scenario-duplicate-reprocess.json",
+    "scenarios/scenario-listener-lifecycle.json",
+    "scenarios/scenario-message-filter.json",
+    "scenarios/scenario-session-title-format.json",
+    "scenarios/scenario-timeout-resume.json",
+    "scenarios/scenario-writer-lock.json"
+  ],
+  "counts": {
+    "topics": 13,
+    "lark_mention_jobs": 13,
+    "opencode_jobs": 23,
+    "events_jsonl_lines": 865
+  },
+  "pseudonyms": {
+    "users": [
+      "user_owner/UserOwner",
+      "user_a/UserA",
+      "user_b/UserB",
+      "user_c/UserC",
+      "user_d/UserD",
+      "user_e/UserE",
+      "user_qa/UserQA",
+      "user_u01…"
+    ],
+    "bots": [
+      "bot_malou=冯杨的吗喽 (trigger name kept)",
+      "bot_groot=Groot"
+    ],
+    "chat": "chat_devtest=开发测试"
+  }
+}

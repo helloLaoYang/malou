@@ -19,6 +19,7 @@ import type { StateStore, TopicBinding } from "../session/store.js";
 import { formatSessionTitle, sanitizeSummary } from "../session/title.js";
 import { timeoutNotice, TurnWatchdog } from "../turn/timeout.js";
 import { planConfirmation } from "./confirm.js";
+import { requestsNewSession } from "./new-session.js";
 import { buildTurnPrompt } from "./prompt.js";
 
 export interface TopicMessage {
@@ -249,8 +250,9 @@ export class Orchestrator {
     const topicHint =
       (route.kind === "existing-topic" ? route.threadId : undefined) ?? job?.topicKey ?? undefined;
     const binding = topicHint ? this.options.store.getBinding(topicHint) : undefined;
+    const forceNew = requestsNewSession(text);
 
-    if (binding) {
+    if (binding && !forceNew) {
       const lock = await this.options.locks.status(binding.codexThreadId);
       if (lock === "other") {
         await this.queueForLock(message, binding.codexThreadId, binding.feishuThreadId);
@@ -296,7 +298,7 @@ export class Orchestrator {
     }
 
     const corpus = await this.corpusFor(route, text);
-    const choice = await this.resolveSession(message, corpus, text);
+    const choice = await this.resolveSession(message, corpus, text, { forceNew });
     const lock = await this.options.locks.status(choice.id);
     if (lock === "other") {
       await this.queueForLock(
@@ -360,10 +362,13 @@ export class Orchestrator {
     message: InboundMessage,
     corpus: string,
     text: string,
+    options?: { forceNew?: boolean },
   ): Promise<SessionChoice> {
     const job = this.options.store.getJob(message.messageId);
     const refs = extractIssueRefs(corpus);
-    const issueNumber = primaryIssueNumber(refs, this.options.githubRepo);
+    const issueNumber =
+      primaryIssueNumber(extractIssueRefs(text), this.options.githubRepo) ??
+      primaryIssueNumber(refs, this.options.githubRepo);
     if (job?.codexThreadId && job.title) {
       return {
         id: job.codexThreadId,
@@ -385,17 +390,19 @@ export class Orchestrator {
         issueTitle = null;
       }
     }
-    const sessions = await this.options.codex.listSessions();
+    const sessions = options?.forceNew ? [] : await this.options.codex.listSessions();
     let matched: string | null = null;
     try {
-      matched = await this.options.classifier.match(
-        {
-          topicText: corpus,
-          issueRefs: refs.map((ref) => ref.number),
-          ...(issueTitle ? { issueTitle } : {}),
-        },
-        sessions.map((session) => ({ threadId: session.id, title: session.title })),
-      );
+      matched = options?.forceNew
+        ? null
+        : await this.options.classifier.match(
+            {
+              topicText: corpus,
+              issueRefs: refs.map((ref) => ref.number),
+              ...(issueTitle ? { issueTitle } : {}),
+            },
+            sessions.map((session) => ({ threadId: session.id, title: session.title })),
+          );
     } catch (error) {
       this.log("matcher.classifier_failed", {
         message_id: message.messageId,

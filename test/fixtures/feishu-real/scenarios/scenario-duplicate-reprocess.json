@@ -1,0 +1,35 @@
+{
+  "id": "scenario-duplicate-reprocess",
+  "title": "同一消息重复投递 / 手动 reprocess",
+  "scenario_tags": [
+    "duplicate",
+    "reprocess",
+    "idempotent-job"
+  ],
+  "trigger_message_id": "mid_830_publish",
+  "thread_id": "thread_830",
+  "related_topic": "topic-830-personnel",
+  "events": [
+    {
+      "at": {
+        "iso": "2026-11-16T10:46:43+08:00",
+        "label": "2026-11-16 10:46:43 Asia/Shanghai",
+        "epoch_ms": 1794797203083
+      },
+      "code": "message.duplicate",
+      "message_id": "mid_830_publish",
+      "stage": "queued",
+      "has_thread": false
+    }
+  ],
+  "historical_behavior": [
+    "2026-11-16 10:46:43 Asia/Shanghai 对 mid_830_publish（原始时间 11-13 16:42 的「发布到测试环境」）做了手动 reprocess（replyKey :reprocess-4），events 中留下 message.duplicate（stage=queued）以及随后的 live_resume。"
+  ],
+  "expected_behavior_new_rules": [
+    "同一 message_id 的重复事件必须幂等：不得开第二个 Codex 会话，不得在话题里重复发完整结果。",
+    "若 job 已在处理或已完成，后续重复投递应记为 duplicate 并跳过（或只补齐缺失的回执），不要再跑一遍模型。",
+    "手动重放应显式标记（如 replyKey :reprocess-*），但仍要绑定同一话题与既有会话。"
+  ],
+  "message_text_included": true,
+  "trigger_text": "@冯杨的吗喽 发布到测试环境"
+}

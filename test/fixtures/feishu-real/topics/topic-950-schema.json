@@ -1,0 +1,182 @@
+{
+  "id": "topic-950-schema",
+  "title": "#950 自定义 schema mimiron://",
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "thread_id": "thread_950_schema",
+  "root_id": "mid_950_schema_root",
+  "era": [
+    "opencode"
+  ],
+  "issues": [
+    950
+  ],
+  "prs": [],
+  "scenario_tags": [
+    "in-thread-mention",
+    "legacy-opencode",
+    "mentioned-by-groot"
+  ],
+  "summary": "OpenCode 时期：Groot 在已有话题里 @吗喽，说明已把自定义 schema mimiron:// 补到 Issue #950。这是一次由另一个机器人触发吗喽的提及。",
+  "historical_behavior": [
+    "受理了 Groot 发出的、带吗喽提及的话题消息。"
+  ],
+  "expected_behavior_new_rules": [
+    "只要「开发测试」话题里 @了吗喽，即使发送者是另一个机器人（Groot），也应受理。",
+    "若该话题已有绑定会话则续用并只点 Get；否则按 #950 新建「[飞书] [时间] [#950] 摘要」。"
+  ],
+  "gaps": [
+    "根消息完整上下文可能不在 job 的 messageContent 里。"
+  ],
+  "message_text_included": true,
+  "sessions": [
+    {
+      "id": "sess_opencode_950_schema",
+      "kind": "opencode",
+      "title": null,
+      "title_history": [],
+      "updated_at": null,
+      "in_session_index": false
+    }
+  ],
+  "jobs": [
+    {
+      "source": "opencode",
+      "message_id": "mid_085",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_950_schema",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/29 15:51 [#950] dcmapp二维码规则重设计与内外扫码兼容方案",
+      "route_reason": "消息整体围绕 Issue #950 的二维码规则与 mimiron:// 唤起 dcmapp 设计方案，未提供候选会话或匹配历史，需新建会话。",
+      "received_at": {
+        "iso": "2026-10-29T15:51:11+08:00",
+        "label": "2026-10-29 15:51:11 Asia/Shanghai",
+        "epoch_ms": 1793260271392
+      },
+      "updated_at": {
+        "iso": "2026-10-29T16:01:22+08:00",
+        "label": "2026-10-29 16:01:22 Asia/Shanghai",
+        "epoch_ms": 1793260882524
+      },
+      "event": {
+        "content": "已把自定义 schema 为 mimiron:// 补充到 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950) 正文。\n\n@冯杨的吗喽 请根据这个需求出一份设计方案：\n1. 重新设计二维码规则，结合 dcmapp 新增自定义 schema（mimiron://），支持外部扫码唤起 dcmapp 并直达业务层；\n2. 同时兼容程序内的扫码器，包含飞书和 dcmapp infra-mon 中的扫码器。\n详情见 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950)，指派UserOwner（gh_owner）。",
+        "create_time": {
+          "iso": "2026-10-29T15:51:10+08:00",
+          "label": "2026-10-29 15:51:10 Asia/Shanghai",
+          "epoch_ms": 1793260270284
+        },
+        "sender_id": "bot_groot",
+        "sender_name": "Groot",
+        "reply_to": "mid_086",
+        "root_id": "mid_950_schema_root",
+        "thread_id": "thread_950_schema",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_087",
+      "error": null,
+      "recovery": null,
+      "result": "已将[设计评审稿补充到 #950](https://github.com/mimironhz/issues/issues/950#issuecomment-6491238120)，并核对现有扫码链路。\n\n方案重点：\n- 固定使用 `mimiron://` 唤起 dcmapp，支持冷启动、后台接收及登录后恢复目标。\n- 飞书和 dcmapp 内部扫码统一解析，兼容旧码，避免重复唤起。\n- 扫码只定位业务，不绕过权限或自动执行复核、审批。\n\n**请确认：新增二维码是否默认采用“HTTPS 通用二维码 + `mimiron://` 唤起”？** 推荐这样兼容不支持自定义协议的外部扫码器，并提供网页版兜底。\n\n当前仅完成设计稿；实现、验证、部署、人工验收是独立状态，本轮均未完成。会话工作区初始化仍在进行，尚未进入开发。",
+      "messages": [
+        {
+          "message_id": "mid_950_schema_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 再提一个需要给UserOwner，重新设计二维码规则，结合dcmapp ，新增自定义schema来支持外部扫码唤起dcmapp并直达业务层的功能",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_086",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 自定义schema 为 mimiron:// \n\n更新完成后，将需求发送给 我的吗喽，设计方案",
+          "create_time": null,
+          "parent_id": "mid_950_schema_root",
+          "root_id": "mid_950_schema_root",
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_085",
+          "type": "text",
+          "sender_id": "bot_groot",
+          "sender_name": null,
+          "sender_kind": "bot",
+          "text": "已把自定义 schema 为 mimiron:// 补充到 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950) 正文。\n\n@_user_1 请根据这个需求出一份设计方案：\n1. 重新设计二维码规则，结合 dcmapp 新增自定义 schema（mimiron://），支持外部扫码唤起 dcmapp 并直达业务层；\n2. 同时兼容程序内的扫码器，包含飞书和 dcmapp infra-mon 中的扫码器。\n详情见 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950)，指派UserOwner（gh_owner）。",
+          "create_time": null,
+          "parent_id": "mid_086",
+          "root_id": "mid_950_schema_root",
+          "thread_id": null
+        }
+      ]
+    }
+  ],
+  "timeline": [],
+  "messages": [
+    {
+      "message_id": "mid_950_schema_root",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 再提一个需要给UserOwner，重新设计二维码规则，结合dcmapp ，新增自定义schema来支持外部扫码唤起dcmapp并直达业务层的功能",
+      "create_time": null,
+      "parent_id": null,
+      "root_id": null,
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_086",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 自定义schema 为 mimiron:// \n\n更新完成后，将需求发送给 我的吗喽，设计方案",
+      "create_time": null,
+      "parent_id": "mid_950_schema_root",
+      "root_id": "mid_950_schema_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_085",
+      "type": "text",
+      "sender_id": "bot_groot",
+      "sender_name": null,
+      "sender_kind": "bot",
+      "text": "已把自定义 schema 为 mimiron:// 补充到 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950) 正文。\n\n@_user_1 请根据这个需求出一份设计方案：\n1. 重新设计二维码规则，结合 dcmapp 新增自定义 schema（mimiron://），支持外部扫码唤起 dcmapp 并直达业务层；\n2. 同时兼容程序内的扫码器，包含飞书和 dcmapp infra-mon 中的扫码器。\n详情见 [mimironhz/issues#950](https://github.com/mimironhz/issues/issues/950)，指派UserOwner（gh_owner）。",
+      "create_time": null,
+      "parent_id": "mid_086",
+      "root_id": "mid_950_schema_root",
+      "thread_id": null
+    }
+  ],
+  "topic_links": [
+    {
+      "message_id": "mid_085",
+      "thread_id": "thread_950_schema",
+      "root_id": "mid_950_schema_root",
+      "reply_to": "mid_086",
+      "session_id": "sess_opencode_950_schema",
+      "source": "plugin-state"
+    }
+  ],
+  "stats": {
+    "jobs": 1,
+    "timeline_events": 0,
+    "messages": 3,
+    "sessions": 1
+  }
+}

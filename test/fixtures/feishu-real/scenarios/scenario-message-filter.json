@@ -1,0 +1,429 @@
+{
+  "id": "scenario-message-filter",
+  "title": "消息过滤：必须 @吗喽 且在开发测试群",
+  "scenario_tags": [
+    "filtered-not-mentioned",
+    "filtered-mentions-missing",
+    "accepted-in-thread",
+    "accepted-main-group"
+  ],
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "stats_from_events_jsonl": {
+    "bot_is_not_mentioned": 221,
+    "mentions_missing": 37,
+    "accepted": 13,
+    "accepted_in_thread": 12,
+    "accepted_in_main_group": 1,
+    "only_chat_observed": "chat_devtest",
+    "only_chat_type_observed": "group"
+  },
+  "samples": {
+    "bot_is_not_mentioned": [
+      {
+        "at": {
+          "iso": "2026-11-13T16:37:42+08:00",
+          "label": "2026-11-13 16:37:42 Asia/Shanghai",
+          "epoch_ms": 1794559062191
+        },
+        "code": "listener.event_received",
+        "message_id": "id_001",
+        "reason": "bot is not mentioned",
+        "root_id": "id_002",
+        "reply_to": "id_003",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 36,
+        "mention_ids": [
+          "user_u01",
+          "user_u02"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T16:43:16+08:00",
+          "label": "2026-11-13 16:43:16 Asia/Shanghai",
+          "epoch_ms": 1794559396956
+        },
+        "code": "listener.event_received",
+        "message_id": "id_006",
+        "reason": "bot is not mentioned",
+        "root_id": "id_007",
+        "reply_to": "id_007",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 31,
+        "mention_ids": [
+          "user_u02"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T16:52:36+08:00",
+          "label": "2026-11-13 16:52:36 Asia/Shanghai",
+          "epoch_ms": 1794559956753
+        },
+        "code": "listener.event_received",
+        "message_id": "id_008",
+        "reason": "bot is not mentioned",
+        "root_id": "id_009",
+        "reply_to": "id_009",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 20,
+        "mention_ids": [
+          "user_u02"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T16:53:53+08:00",
+          "label": "2026-11-13 16:53:53 Asia/Shanghai",
+          "epoch_ms": 1794560033014
+        },
+        "code": "listener.event_received",
+        "message_id": "id_010",
+        "reason": "bot is not mentioned",
+        "root_id": "id_002",
+        "reply_to": "id_011",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 37,
+        "mention_ids": [
+          "user_u01"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T16:54:56+08:00",
+          "label": "2026-11-13 16:54:56 Asia/Shanghai",
+          "epoch_ms": 1794560096728
+        },
+        "code": "listener.event_received",
+        "message_id": "id_012",
+        "reason": "bot is not mentioned",
+        "root_id": "id_002",
+        "reply_to": "id_013",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 16,
+        "mention_ids": [
+          "user_u01",
+          "user_u02"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T16:55:50+08:00",
+          "label": "2026-11-13 16:55:50 Asia/Shanghai",
+          "epoch_ms": 1794560150556
+        },
+        "code": "listener.event_received",
+        "message_id": "id_014",
+        "reason": "bot is not mentioned",
+        "root_id": "id_002",
+        "reply_to": "id_013",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 43,
+        "mention_ids": [
+          "user_u01",
+          "user_u02"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T17:25:27+08:00",
+          "label": "2026-11-13 17:25:27 Asia/Shanghai",
+          "epoch_ms": 1794561927405
+        },
+        "code": "listener.event_received",
+        "message_id": "id_015",
+        "reason": "bot is not mentioned",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 273,
+        "mention_ids": [
+          "user_u01"
+        ],
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-13T17:28:21+08:00",
+          "label": "2026-11-13 17:28:21 Asia/Shanghai",
+          "epoch_ms": 1794562101587
+        },
+        "code": "listener.event_received",
+        "message_id": "id_016",
+        "reason": "bot is not mentioned",
+        "root_id": "id_017",
+        "reply_to": "id_017",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 57,
+        "mention_ids": [
+          "user_u02"
+        ],
+        "has_thread": false
+      }
+    ],
+    "mentions_missing": [
+      {
+        "at": {
+          "iso": "2026-11-16T13:56:55+08:00",
+          "label": "2026-11-16 13:56:55 Asia/Shanghai",
+          "epoch_ms": 1794808615741
+        },
+        "code": "listener.event_received",
+        "message_id": "id_018",
+        "reason": "mentions missing",
+        "thread_id": "id_019",
+        "root_id": "id_020",
+        "reply_to": "id_020",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 2,
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-16T17:28:43+08:00",
+          "label": "2026-11-16 17:28:43 Asia/Shanghai",
+          "epoch_ms": 1794821323569
+        },
+        "code": "listener.event_received",
+        "message_id": "id_021",
+        "reason": "mentions missing",
+        "thread_id": "id_022",
+        "root_id": "id_023",
+        "reply_to": "id_023",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 116,
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-16T17:41:40+08:00",
+          "label": "2026-11-16 17:41:40 Asia/Shanghai",
+          "epoch_ms": 1794822100560
+        },
+        "code": "listener.event_received",
+        "message_id": "id_024",
+        "reason": "mentions missing",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 147,
+        "has_thread": false
+      },
+      {
+        "at": {
+          "iso": "2026-11-16T18:30:20+08:00",
+          "label": "2026-11-16 18:30:20 Asia/Shanghai",
+          "epoch_ms": 1794825020332
+        },
+        "code": "listener.event_received",
+        "message_id": "id_025",
+        "reason": "mentions missing",
+        "thread_id": "id_026",
+        "root_id": "id_027",
+        "reply_to": "id_027",
+        "sender_id": "id_004",
+        "chat_id": "id_005",
+        "content_length": 21,
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-17T10:20:56+08:00",
+          "label": "2026-11-17 10:20:56 Asia/Shanghai",
+          "epoch_ms": 1794882056336
+        },
+        "code": "listener.event_received",
+        "message_id": "id_028",
+        "reason": "mentions missing",
+        "thread_id": "id_029",
+        "root_id": "id_030",
+        "reply_to": "id_030",
+        "sender_id": "id_031",
+        "chat_id": "id_005",
+        "content_length": 10,
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-17T23:26:47+08:00",
+          "label": "2026-11-17 23:26:47 Asia/Shanghai",
+          "epoch_ms": 1794929207236
+        },
+        "code": "listener.event_received",
+        "message_id": "id_032",
+        "reason": "mentions missing",
+        "sender_id": "id_033",
+        "chat_id": "id_005",
+        "content_length": 90,
+        "has_thread": false
+      }
+    ],
+    "accepted_in_thread": [
+      {
+        "at": {
+          "iso": "2026-11-13T16:42:38+08:00",
+          "label": "2026-11-13 16:42:38 Asia/Shanghai",
+          "epoch_ms": 1794559358249
+        },
+        "code": "listener.event_received",
+        "message_id": "id_034",
+        "reason": "accepted",
+        "thread_id": "id_035",
+        "root_id": "id_036",
+        "reply_to": "id_036",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 14,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-16T15:39:48+08:00",
+          "label": "2026-11-16 15:39:48 Asia/Shanghai",
+          "epoch_ms": 1794814788659
+        },
+        "code": "listener.event_received",
+        "message_id": "id_038",
+        "reason": "accepted",
+        "thread_id": "id_039",
+        "root_id": "id_040",
+        "reply_to": "id_040",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 11,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-16T16:17:54+08:00",
+          "label": "2026-11-16 16:17:54 Asia/Shanghai",
+          "epoch_ms": 1794817074590
+        },
+        "code": "listener.event_received",
+        "message_id": "id_041",
+        "reason": "accepted",
+        "thread_id": "id_039",
+        "root_id": "id_040",
+        "reply_to": "id_040",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 25,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-17T11:18:53+08:00",
+          "label": "2026-11-17 11:18:53 Asia/Shanghai",
+          "epoch_ms": 1794885533295
+        },
+        "code": "listener.event_received",
+        "message_id": "id_042",
+        "reason": "accepted",
+        "thread_id": "id_043",
+        "root_id": "id_044",
+        "reply_to": "id_044",
+        "sender_id": "id_045",
+        "chat_id": "id_005",
+        "content_length": 225,
+        "mention_ids": [
+          "id_037",
+          "bot_malou"
+        ],
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-17T11:22:06+08:00",
+          "label": "2026-11-17 11:22:06 Asia/Shanghai",
+          "epoch_ms": 1794885726756
+        },
+        "code": "listener.event_received",
+        "message_id": "id_046",
+        "reason": "accepted",
+        "thread_id": "id_043",
+        "root_id": "id_044",
+        "reply_to": "id_044",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 13,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": true
+      },
+      {
+        "at": {
+          "iso": "2026-11-17T12:06:25+08:00",
+          "label": "2026-11-17 12:06:25 Asia/Shanghai",
+          "epoch_ms": 1794888385225
+        },
+        "code": "listener.event_received",
+        "message_id": "id_047",
+        "reason": "accepted",
+        "thread_id": "id_043",
+        "root_id": "id_044",
+        "reply_to": "id_044",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 20,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": true
+      }
+    ],
+    "accepted_main_group": [
+      {
+        "at": {
+          "iso": "2026-11-16T15:09:08+08:00",
+          "label": "2026-11-16 15:09:08 Asia/Shanghai",
+          "epoch_ms": 1794812948689
+        },
+        "code": "listener.event_received",
+        "message_id": "id_040",
+        "reason": "accepted",
+        "sender_id": "id_037",
+        "chat_id": "id_005",
+        "content_length": 63,
+        "mention_ids": [
+          "bot_malou"
+        ],
+        "has_thread": false
+      }
+    ]
+  },
+  "note": "events.jsonl 不含消息正文，过滤夹具只有结构字段。正文不是过滤判定所必需。",
+  "expected_behavior_new_rules": [
+    "只有「开发测试」群、且 @冯杨的吗喽 的消息才受理。",
+    "reason=bot is not mentioned：有 @ 他人但没有 @吗喽 → 忽略，不回复、不反应。",
+    "reason=mentions missing：没有任何 @ → 忽略。",
+    "accepted 且无 thread：视为主群提及，必须以该消息为根新开话题，回复只发在话题里。",
+    "accepted 且有 thread：在原话题内处理。",
+    "本数据里没有其他 chat_id，但也要测试：非「开发测试」的群即使 @了吗喽也应忽略。"
+  ]
+}

@@ -28,12 +28,17 @@ export function extractIssueRefs(text: string): IssueRef[] {
     found.push({ index: match.index ?? 0, ref: { number, kind: "hash" } });
   }
   found.sort((a, b) => a.index - b.index);
-  const seen = new Set<number>();
   const refs: IssueRef[] = [];
   for (const item of found) {
-    if (seen.has(item.ref.number)) continue;
-    seen.add(item.ref.number);
-    refs.push(item.ref);
+    const existing = refs.findIndex((ref) => ref.number === item.ref.number);
+    if (existing === -1) {
+      refs.push(item.ref);
+      continue;
+    }
+    const current = refs[existing];
+    if (current && current.kind === "hash" && item.ref.kind !== "hash") {
+      refs[existing] = item.ref;
+    }
   }
   return refs;
 }
