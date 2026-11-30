@@ -1,0 +1,551 @@
+import { asWriterLockError } from "../codex/errors.js";
+import { confirmationMessage, CONFIRMATION_LEAD, LOCK_NOTICE, RESTART_NOTICE } from "../copy.js";
+import { filterInbound } from "../feishu/filter.js";
+import type { InboundMessage } from "../feishu/events.js";
+import { decideRoute, type ThreadRoute } from "../feishu/routing.js";
+import { extractPlainText, feishuUuid } from "../feishu/text.js";
+import type { WriterLockProbe } from "../lock/probe.js";
+import type { LogFn } from "../logging.js";
+import type { SessionClassifier } from "../matcher/classifier.js";
+import type { IssueTitleClient } from "../session/github.js";
+import { extractIssueRefs, primaryIssueNumber } from "../session/issues.js";
+import type { StateStore, TopicBinding } from "../session/store.js";
+import { formatSessionTitle, sanitizeSummary } from "../session/title.js";
+import { timeoutNotice, TurnWatchdog } from "../turn/timeout.js";
+import { buildTurnPrompt } from "./prompt.js";
+
+export interface TopicMessage {
+  messageId: string;
+  text: string;
+}
+
+export interface FeishuGateway {
+  replyInThread(
+    messageId: string,
+    text: string,
+    dedupeKey: string,
+  ): Promise<{ messageId: string; threadId?: string }>;
+  addReaction(messageId: string, emojiType: string): Promise<void>;
+  listTopicMessages(threadId: string): Promise<TopicMessage[]>;
+}
+
+export interface CodexGateway {
+  listSessions(): Promise<Array<{ id: string; title: string }>>;
+  createSession(input: { cwd: string; title: string }): Promise<{ id: string }>;
+  resumeAndRun(input: {
+    threadId: string;
+    cwd: string;
+    text: string;
+    onActivity?: () => void;
+    onSubmitted?: () => void;
+    onProgress?: (line: string) => Promise<void> | void;
+    shouldStop?: () => "continue" | "idle" | "hard";
+  }): Promise<{ status: string; text: string; stopped: "idle" | "hard" | null }>;
+}
+
+export interface OrchestratorOptions {
+  allowedChatId: string;
+  botOpenId: string;
+  botName: string;
+  cwd: string;
+  githubRepo: string;
+  timeZone: string;
+  idleTimeoutMs: number;
+  hardTimeoutMs: number;
+  progressIntervalMs: number;
+  store: StateStore;
+  feishu: FeishuGateway;
+  codex: CodexGateway;
+  classifier: SessionClassifier;
+  locks: WriterLockProbe;
+  github: IssueTitleClient;
+  now?: () => Date;
+  log?: LogFn;
+}
+
+interface SessionChoice {
+  id: string;
+  title: string;
+  created: boolean;
+  issueNumber?: number;
+  issueTitle: string | null;
+}
+
+export class Orchestrator {
+  private readonly queues = new Map<string, InboundMessage[]>();
+  private readonly pumps = new Map<string, Promise<void>>();
+  private readonly blockedKeys = new Set<string>();
+  private readonly now: () => Date;
+  private readonly log: LogFn;
+
+  constructor(private readonly options: OrchestratorOptions) {
+    this.now = options.now ?? (() => new Date());
+    this.log = options.log ?? (() => undefined);
+  }
+
+  accept(message: InboundMessage): void {
+    const decision = filterInbound({
+      chatId: message.chatId,
+      allowedChatId: this.options.allowedChatId,
+      mentions: message.mentions,
+      botOpenId: this.options.botOpenId,
+      botName: this.options.botName,
+      senderOpenId: message.senderOpenId,
+    });
+    if (!decision.ok) {
+      if (this.options.store.claim(message) === "duplicate") {
+        this.log("listener.event_duplicate", { message_id: message.messageId });
+        return;
+      }
+      this.options.store.markDone(message.messageId);
+      this.log("listener.event_filtered", {
+        reason: decision.reason,
+        message_id: message.messageId,
+      });
+      this.options.store.appendEvent("listener.event_filtered", {
+        reason: decision.reason,
+        messageId: message.messageId,
+      });
+      return;
+    }
+    if (this.options.store.claim(message) === "duplicate") {
+      this.log("listener.event_duplicate", { message_id: message.messageId });
+      return;
+    }
+    this.log("listener.event_accepted", {
+      message_id: message.messageId,
+      chat_id: message.chatId,
+    });
+    this.ensureQueued(message);
+    this.kick(this.queueKey(message));
+  }
+
+  async recover(): Promise<void> {
+    for (const job of this.options.store.listRecoverable()) {
+      if (job.phase === "submitted") {
+        try {
+          await this.options.feishu.replyInThread(
+            job.payload.messageId,
+            RESTART_NOTICE,
+            feishuUuid(`restart:${job.payload.messageId}`),
+          );
+        } catch (error) {
+          this.log("router.restart_notice_failed", {
+            message_id: job.messageId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        this.options.store.markDone(job.messageId);
+        this.log("router.turn_interrupted_by_restart", { message_id: job.messageId });
+        continue;
+      }
+      this.ensureQueued(job.payload);
+      this.kick(this.queueKey(job.payload));
+    }
+  }
+
+  async tickLocks(): Promise<void> {
+    const blocked = this.options.store.listRecoverable().filter((job) => job.status === "blocked");
+    const threadIds = [
+      ...new Set(blocked.map((job) => job.codexThreadId).filter((id): id is string => Boolean(id))),
+    ];
+    for (const threadId of threadIds) {
+      const status = await this.options.locks.status(threadId);
+      if (status === "other") continue;
+      this.options.store.clearLockNotices(threadId);
+      const jobs = blocked.filter((job) => job.codexThreadId === threadId);
+      for (const job of jobs) {
+        this.options.store.updateJob(job.messageId, { status: "inflight" });
+        this.ensureQueued(job.payload);
+      }
+      this.log("router.writer_lock_resumed", { thread_id: threadId });
+      const keys = new Set(jobs.map((job) => this.queueKey(job.payload)));
+      for (const key of keys) {
+        this.blockedKeys.delete(key);
+        this.kick(key);
+      }
+    }
+  }
+
+  async drain(): Promise<void> {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const pending = [...this.pumps.values()];
+      if (pending.length === 0) return;
+      await Promise.all(pending);
+    }
+  }
+
+  private queueKey(message: InboundMessage): string {
+    if (message.threadId) return `topic:${message.threadId}`;
+    return `new:${message.messageId}`;
+  }
+
+  private ensureQueued(message: InboundMessage): void {
+    const key = this.queueKey(message);
+    const queue = this.queues.get(key) ?? [];
+    if (queue.some((item) => item.messageId === message.messageId)) return;
+    queue.push(message);
+    this.queues.set(key, queue);
+  }
+
+  private kick(key: string): void {
+    if (this.pumps.has(key)) return;
+    const run = (async () => {
+      try {
+        await this.pump(key);
+      } finally {
+        this.pumps.delete(key);
+        const pending = this.queues.get(key);
+        if (pending && pending.length > 0 && !this.blockedKeys.has(key)) this.kick(key);
+      }
+    })();
+    this.pumps.set(key, run);
+  }
+
+  private async pump(key: string): Promise<void> {
+    for (;;) {
+      const next = this.queues.get(key)?.[0];
+      if (!next) return;
+      const result = await this.safeProcess(next);
+      if (result === "blocked") {
+        this.blockedKeys.add(key);
+        return;
+      }
+      this.queues.get(key)?.shift();
+    }
+  }
+
+  private async safeProcess(message: InboundMessage): Promise<"done" | "blocked"> {
+    try {
+      return await this.process(message);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      this.log("router.failed", { message_id: message.messageId, error: text });
+      try {
+        await this.options.feishu.replyInThread(
+          message.messageId,
+          `处理失败：${text}`,
+          feishuUuid(`error:${message.messageId}`),
+        );
+      } catch {
+        // The topic may be unreachable. The message is still finished so a redelivery cannot loop.
+      }
+      this.options.store.markDone(message.messageId);
+      return "done";
+    }
+  }
+
+  private async process(message: InboundMessage): Promise<"done" | "blocked"> {
+    const text = extractPlainText(message.messageType, message.rawContent);
+    const route = decideRoute(message);
+    const job = this.options.store.getJob(message.messageId);
+    const topicHint =
+      (route.kind === "existing-topic" ? route.threadId : undefined) ?? job?.topicKey ?? undefined;
+    const binding = topicHint ? this.options.store.getBinding(topicHint) : undefined;
+
+    if (binding) {
+      const lock = await this.options.locks.status(binding.codexThreadId);
+      if (lock === "other") {
+        await this.queueForLock(message, binding.codexThreadId, binding.feishuThreadId);
+        return "blocked";
+      }
+      const continuing = binding.confirmed;
+      if (!binding.confirmed) {
+        await this.postConfirmation(message, route, {
+          id: binding.codexThreadId,
+          title: binding.title,
+          created: binding.created,
+        });
+      }
+      await this.react(message);
+      try {
+        await this.executeTurn(
+          message,
+          binding.codexThreadId,
+          buildTurnPrompt({
+            text,
+            context: continuing ? undefined : await this.corpusFor(route, text),
+            repo: this.options.githubRepo,
+          }),
+        );
+      } catch (error) {
+        const locked = asWriterLockError(error, binding.codexThreadId);
+        if (!locked) throw error;
+        await this.queueForLock(message, binding.codexThreadId, binding.feishuThreadId);
+        return "blocked";
+      }
+      this.options.store.markDone(message.messageId);
+      this.log("router.session_resumed", {
+        thread_id: binding.codexThreadId,
+        message_id: message.messageId,
+      });
+      return "done";
+    }
+
+    const corpus = await this.corpusFor(route, text);
+    const choice = await this.resolveSession(message, corpus, text);
+    const lock = await this.options.locks.status(choice.id);
+    if (lock === "other") {
+      await this.queueForLock(
+        message,
+        choice.id,
+        route.kind === "existing-topic" ? route.threadId : undefined,
+        choice,
+      );
+      return "blocked";
+    }
+    await this.postConfirmation(message, route, choice);
+    await this.react(message);
+    try {
+      await this.executeTurn(
+        message,
+        choice.id,
+        buildTurnPrompt({
+          text,
+          context: corpus,
+          issueNumber: choice.issueNumber,
+          issueTitle: choice.issueTitle,
+          repo: this.options.githubRepo,
+        }),
+      );
+    } catch (error) {
+      const locked = asWriterLockError(error, choice.id);
+      if (!locked) throw error;
+      const bound = this.topicFor(message, route);
+      await this.queueForLock(message, choice.id, bound, choice);
+      return "blocked";
+    }
+    this.options.store.markDone(message.messageId);
+    return "done";
+  }
+
+  private topicFor(message: InboundMessage, route: ThreadRoute): string | undefined {
+    if (route.kind === "existing-topic") return route.threadId;
+    return this.options.store.getJob(message.messageId)?.topicKey ?? undefined;
+  }
+
+  private async corpusFor(route: ThreadRoute, text: string): Promise<string> {
+    if (route.kind !== "existing-topic") return text;
+    try {
+      const messages = await this.options.feishu.listTopicMessages(route.threadId);
+      const joined = messages
+        .map((item) => item.text.trim())
+        .filter((item) => item && !item.startsWith(CONFIRMATION_LEAD) && item !== LOCK_NOTICE)
+        .join("\n");
+      if (!joined) return text;
+      return joined.includes(text) ? joined : `${joined}\n${text}`;
+    } catch (error) {
+      this.log("feishu.topic_list_failed", {
+        thread_id: route.threadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return text;
+    }
+  }
+
+  private async resolveSession(
+    message: InboundMessage,
+    corpus: string,
+    text: string,
+  ): Promise<SessionChoice> {
+    const job = this.options.store.getJob(message.messageId);
+    const refs = extractIssueRefs(corpus);
+    const issueNumber = primaryIssueNumber(refs, this.options.githubRepo);
+    if (job?.codexThreadId && job.title) {
+      return {
+        id: job.codexThreadId,
+        title: job.title,
+        created: job.createdSession,
+        issueNumber,
+        issueTitle: null,
+      };
+    }
+    const issueTitle =
+      issueNumber !== undefined ? await this.options.github.fetchIssueTitle(issueNumber) : null;
+    const sessions = await this.options.codex.listSessions();
+    const matched = await this.options.classifier.match(
+      {
+        topicText: corpus,
+        issueRefs: refs.map((ref) => ref.number),
+        ...(issueTitle ? { issueTitle } : {}),
+      },
+      sessions.map((session) => ({ threadId: session.id, title: session.title })),
+    );
+    if (matched && sessions.some((session) => session.id === matched)) {
+      const title = sessions.find((session) => session.id === matched)?.title ?? "已有会话";
+      this.options.store.updateJob(message.messageId, {
+        codexThreadId: matched,
+        title,
+        createdSession: false,
+      });
+      return { id: matched, title, created: false, issueNumber, issueTitle };
+    }
+    const title = formatSessionTitle({
+      at: this.now(),
+      timeZone: this.options.timeZone,
+      issueNumber,
+      summary: sanitizeSummary(issueTitle ?? text),
+    });
+    const created = await this.options.codex.createSession({ cwd: this.options.cwd, title });
+    this.options.store.updateJob(message.messageId, {
+      codexThreadId: created.id,
+      title,
+      createdSession: true,
+    });
+    this.log("router.session_created", { thread_id: created.id, message_id: message.messageId });
+    return { id: created.id, title, created: true, issueNumber, issueTitle };
+  }
+
+  private async postConfirmation(
+    message: InboundMessage,
+    route: ThreadRoute,
+    choice: Pick<SessionChoice, "id" | "title" | "created">,
+  ): Promise<void> {
+    const known =
+      (route.kind === "existing-topic" ? route.threadId : undefined) ??
+      this.options.store.getJob(message.messageId)?.topicKey ??
+      undefined;
+    const existing = known ? this.options.store.getBinding(known) : undefined;
+    if (existing?.confirmed) return;
+    const anchor = message.rootId || message.messageId;
+    const reply = await this.options.feishu.replyInThread(
+      anchor,
+      confirmationMessage(choice.title, choice.created),
+      feishuUuid(`confirm:${message.messageId}`),
+    );
+    const topicKey = known ?? reply.threadId;
+    if (!topicKey) throw new Error("飞书没有返回 thread_id，无法把回复留在话题内");
+    const binding: TopicBinding = {
+      feishuThreadId: topicKey,
+      codexThreadId: choice.id,
+      title: choice.title,
+      created: choice.created,
+      confirmed: true,
+    };
+    this.options.store.upsertBinding(binding);
+    this.options.store.updateJob(message.messageId, { topicKey, codexThreadId: choice.id });
+    this.log("router.session_bound", {
+      thread_id: choice.id,
+      topic_id: topicKey,
+      message_id: message.messageId,
+    });
+  }
+
+  private async queueForLock(
+    message: InboundMessage,
+    codexThreadId: string,
+    topicKey: string | undefined,
+    choice?: Pick<SessionChoice, "id" | "title" | "created">,
+  ): Promise<void> {
+    const anchor = message.rootId || message.messageId;
+    const noticeKey = topicKey ?? `msg:${message.messageId}`;
+    let resolvedTopic = topicKey;
+    if (!this.options.store.hasLockNotice(codexThreadId, noticeKey)) {
+      const reply = await this.options.feishu.replyInThread(
+        anchor,
+        LOCK_NOTICE,
+        feishuUuid(`lock:${codexThreadId}:${message.messageId}`),
+      );
+      resolvedTopic = topicKey ?? reply.threadId;
+      this.options.store.recordLockNotice(codexThreadId, noticeKey);
+      if (resolvedTopic) this.options.store.recordLockNotice(codexThreadId, resolvedTopic);
+      this.log("router.writer_lock_queued", {
+        thread_id: codexThreadId,
+        message_id: message.messageId,
+      });
+    }
+    if (resolvedTopic && choice && !this.options.store.getBinding(resolvedTopic)) {
+      this.options.store.upsertBinding({
+        feishuThreadId: resolvedTopic,
+        codexThreadId,
+        title: choice.title,
+        created: choice.created,
+        confirmed: false,
+      });
+    }
+    this.options.store.updateJob(message.messageId, {
+      status: "blocked",
+      codexThreadId,
+      ...(resolvedTopic ? { topicKey: resolvedTopic } : {}),
+    });
+  }
+
+  private async react(message: InboundMessage): Promise<void> {
+    try {
+      await this.options.feishu.addReaction(message.messageId, "Get");
+    } catch (error) {
+      this.log("feishu.reaction_failed", {
+        message_id: message.messageId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private async executeTurn(
+    message: InboundMessage,
+    threadId: string,
+    prompt: string,
+  ): Promise<void> {
+    const watchdog = new TurnWatchdog({
+      idleTimeoutMs: this.options.idleTimeoutMs,
+      hardTimeoutMs: this.options.hardTimeoutMs,
+      now: () => this.now().getTime(),
+    });
+    watchdog.start();
+    let lastProgress = 0;
+    const result = await this.options.codex.resumeAndRun({
+      threadId,
+      cwd: this.options.cwd,
+      text: prompt,
+      onActivity: () => watchdog.markActivity(),
+      onSubmitted: () => {
+        this.options.store.updateJob(message.messageId, {
+          phase: "submitted",
+          codexThreadId: threadId,
+        });
+      },
+      onProgress: async (line) => {
+        const now = this.now().getTime();
+        if (now - lastProgress < this.options.progressIntervalMs) return;
+        lastProgress = now;
+        await this.options.feishu.replyInThread(
+          message.messageId,
+          `进度：${line}`,
+          feishuUuid(`progress:${message.messageId}:${now}`),
+        );
+      },
+      shouldStop: () => watchdog.poll(),
+    });
+    if (result.stopped) {
+      this.log("router.turn_timeout", {
+        reason: result.stopped,
+        message_id: message.messageId,
+        thread_id: threadId,
+      });
+      if (result.text.trim()) {
+        await this.options.feishu.replyInThread(
+          message.messageId,
+          result.text,
+          feishuUuid(`result:${message.messageId}`),
+        );
+      }
+      await this.options.feishu.replyInThread(
+        message.messageId,
+        timeoutNotice(result.stopped, this.options.idleTimeoutMs, this.options.hardTimeoutMs),
+        feishuUuid(`timeout:${message.messageId}`),
+      );
+      return;
+    }
+    const body = result.text.trim() || `Codex 回合已结束（状态：${result.status}）。`;
+    await this.options.feishu.replyInThread(
+      message.messageId,
+      body,
+      feishuUuid(`result:${message.messageId}`),
+    );
+    this.log("router.turn_completed", {
+      status: result.status,
+      message_id: message.messageId,
+      thread_id: threadId,
+    });
+  }
+}
