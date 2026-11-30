@@ -155,7 +155,7 @@ npm run package
 ./dist/lark-mention-darwin-arm64 ; echo $?   # 没配环境变量时应为 78
 ```
 
-GitHub Actions 在 `macos-14` 上构建这个 arm64 二进制，并把它作为 workflow artifact 上传。推送 `v*` tag 时，同一个文件会挂到对应的 GitHub Release 上。也可以把 Release 里的 `lark-mention-darwin-arm64` 放到仓库的 `dist/` 再跑安装脚本，这样安装阶段不需要 Node。
+GitHub Actions 在 Apple Silicon 的 macOS runner（`macos-latest`）上构建这个 arm64 二进制，并把它作为 workflow artifact 上传。这个仓库不提供 `macos-14` 这个 runner 标签。推送 `v*` tag 时，同一个文件会挂到对应的 GitHub Release 上。也可以把 Release 里的 `lark-mention-darwin-arm64` 放到仓库的 `dist/` 再跑安装脚本，这样安装阶段不需要 Node。
 
 ## 用 launchd 部署
 
