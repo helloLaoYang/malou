@@ -8,7 +8,10 @@ on:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14
+    # macos-14 is the Apple Silicon image. This org rejects that label
+    # (macos-14-arm64-us-default is not supported), so use the current
+    # arm64 macOS runner and still require an arm64 Mach-O below.
+    runs-on: macos-latest
     permissions:
       contents: write
     steps:
