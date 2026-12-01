@@ -59,6 +59,26 @@ describe("message dedupe", () => {
     reopened.close();
   });
 
+  it("lists previously bound sessions once for matching after a restart", () => {
+    const { dir, store } = tempStore();
+    for (const feishuThreadId of ["omt_1", "omt_2"]) {
+      store.upsertBinding({
+        feishuThreadId,
+        codexThreadId: "thr_existing",
+        title: "[飞书] [#830] 修复构建",
+        created: false,
+        confirmed: true,
+        confirmedSessionId: "thr_existing",
+      });
+    }
+    store.close();
+    const reopened = new StateStore(dir);
+    expect(reopened.listBoundSessions()).toEqual([
+      { id: "thr_existing", title: "[飞书] [#830] 修复构建" },
+    ]);
+    reopened.close();
+  });
+
   it("refuses to open Codex's own state database", () => {
     expect(() => assertNotCodexStateDatabase("/Users/me/.codex/state_5.sqlite")).toThrow(
       /state database/,

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { assertNotCodexStateDatabase } from "../codex/confine.js";
 
-export type LockStatus = "free" | "self" | "other";
+export type LockStatus = "free" | "other";
 
 export interface WriterLockProbe {
   status(threadId: string): Promise<LockStatus>;
@@ -26,12 +26,11 @@ export function writerLockPath(codexHome: string, threadId: string): string {
 /**
  * Ask who holds the advisory lock without acquiring it.
  * `lsof -t` prints holder pids. A missing file, or a file with no holder, is free.
- * Our app-server pid counts as `self`. Any other pid is `other`.
+ * Every holder blocks another exec process for the same thread.
  */
 export async function probeWriterLock(input: {
   codexHome: string;
   threadId: string;
-  ourPid?: number;
   run?: CommandRunner;
 }): Promise<LockStatus> {
   const file = writerLockPath(input.codexHome, input.threadId);
@@ -44,14 +43,11 @@ export async function probeWriterLock(input: {
     return "free";
   }
   if (result.code !== 0 && !result.stdout.trim()) return "free";
-  const pids = result.stdout
+  const hasHolder = result.stdout
     .split("\n")
     .map((line) => Number(line.trim()))
-    .filter((pid) => Number.isInteger(pid) && pid > 0);
-  if (pids.length === 0) return "free";
-  const others = pids.filter((pid) => pid !== input.ourPid);
-  if (others.length === 0) return "self";
-  return "other";
+    .some((pid) => Number.isInteger(pid) && pid > 0);
+  return hasHolder ? "other" : "free";
 }
 
 async function defaultLsof(

@@ -51,34 +51,24 @@ export class FakeFeishu implements FeishuGateway {
 }
 
 export class FakeCodex implements CodexGateway {
-  readonly created: string[] = [];
+  readonly createdThreadIds: string[] = [];
   readonly runs: string[] = [];
   readonly turns: Array<{ threadId: string; text: string }> = [];
   sessions: Array<{ id: string; title: string }> = [];
-  stop: "continue" | "idle" | "hard" = "continue";
 
   async listSessions(): Promise<Array<{ id: string; title: string }>> {
     return this.sessions;
   }
 
-  async createSession(input: { cwd: string; title: string }): Promise<{ id: string }> {
-    this.created.push(input.title);
-    const id = `thr_${this.created.length}`;
-    this.sessions.push({ id, title: input.title });
-    return { id };
-  }
-
-  async resumeAndRun(input: {
-    threadId: string;
-    text: string;
-    onActivity?: () => void;
-    onSubmitted?: () => void;
-    shouldStop?: () => "continue" | "idle" | "hard";
-  }): Promise<{ status: string; text: string; stopped: "idle" | "hard" | null }> {
-    input.onSubmitted?.();
-    this.turns.push({ threadId: input.threadId, text: input.text });
-    this.runs.push(input.threadId);
-    const stopped = input.shouldStop?.() ?? this.stop;
+  async run(
+    input: Parameters<CodexGateway["run"]>[0],
+  ): Promise<{ status: string; text: string; stopped: "idle" | "hard" | null }> {
+    const threadId = input.threadId ?? `thr_${this.createdThreadIds.length + 1}`;
+    if (!input.threadId) this.createdThreadIds.push(threadId);
+    input.onSubmitted?.(threadId);
+    this.turns.push({ threadId, text: input.text });
+    this.runs.push(threadId);
+    const stopped = input.shouldStop?.() ?? "continue";
     if (stopped !== "continue") return { status: "interrupted", text: "", stopped };
     return { status: "completed", text: "构建已恢复", stopped: null };
   }

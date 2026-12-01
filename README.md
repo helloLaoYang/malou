@@ -1,6 +1,6 @@
 # 吗喽
 
-「冯杨的吗喽」是跑在这台 Mac 上的飞书机器人。它只听「开发测试」这一个群里 **@ 本机器人** 的消息，把话题交给本机的 Codex（`codex app-server`，JSON-RPC over stdio），工作目录锁在 `infra-mon` 里，再把进度和结果回帖到飞书话题。不需要公网回调地址。
+「冯杨的吗喽」是跑在这台 Mac 上的飞书机器人。它只听「开发测试」这一个群里 **@ 本机器人** 的消息，把话题交给本机的 Codex（`codex exec --json`），工作目录锁在 `infra-mon` 里，再把进度和结果回帖到飞书话题。不需要公网回调地址。
 
 launchd 标签：`cn.mimiron.lark-mention`。
 
@@ -21,7 +21,7 @@ flowchart TD
     Store["~/.local/state/lark-mention"]
   end
   subgraph codex [Codex]
-    App["codex app-server"]
+    App["codex exec --json"]
     Repo["infra-mon"]
   end
   Group --> WS --> Filter
@@ -44,12 +44,11 @@ flowchart TD
 | `src/feishu/routing.ts`      | 主群消息开新话题；已在话题里则留在话题               |
 | `src/router/orchestrator.ts` | 把一条消息路由到会话、锁队列或新会话                 |
 | `src/matcher/classifier.ts`  | 用可配置模型（默认 `gpt-6-luna`）做会话标题模糊匹配  |
-| `src/session/title.ts`       | 新会话标题只命名一次                                 |
+| `src/session/title.ts`       | Titles for Feishu confirmations and matching         |
 | `src/session/issues.ts`      | 抽取 `#830` 和 GitHub issue/PR 链接                  |
 | `src/session/github.ts`      | 用 token 读 `mimironhz/issues` 的标题                |
 | `src/session/store.ts`       | 本进程自己的 SQLite + JSONL，不碰 Codex 的库         |
-| `src/codex/client.ts`        | **唯一**调用 `codex app-server` 的地方               |
-| `src/codex/methods.ts`       | 核对过的 JSON-RPC 方法名                             |
+| `src/codex/client.ts`        | Codex CLI subprocess and JSONL event handling        |
 | `src/lock/probe.ts`          | 查看 `thread-writer-locks`，不抢锁、不删锁           |
 | `src/turn/timeout.ts`        | 空闲超时与硬上限                                     |
 | `deploy/`                    | launchd plist 与安装脚本                             |
@@ -58,12 +57,12 @@ flowchart TD
 
 1. **只听一个群里的 @。** `chat_id` 必须是「开发测试」。没 @、@ 的不是这个机器人、群不对，都会记一条过滤日志后丢掉，例如 `[lark-mention] listener.event_filtered reason="bot is not mentioned" message_id=om_xxx`。原因包括 `chat not allowed`、`mentions missing`、`bot is not mentioned`。
 2. **只在话题里说话。** 回复一律 `reply_in_thread: true`。触发消息如果在主群时间线，就从这条消息开一个新话题；已经在话题里就继续这个话题。不会往主群时间线发消息。
-3. **Codex 只能待在 infra-mon。** `cwd` 必须落在配置的允许根目录里面（解析符号链接之后）。只启动 `codex app-server`，不会执行 `codex exec`。沙箱是 `workspaceWrite`，并且 `networkAccess: true`，这样它能访问公司 Jenkins。允许根目录在启动时就要存在，否则进程以 78 退出。
-4. **新会话标题只写一次。** 格式是 `[飞书] [时间] [#issue号] 内容摘要`。没有 issue/PR 号就不写 `[#issue号]`。摘要优先用 GitHub issue 标题（仓库 `mimironhz/issues`，token 来自环境变量），取不到就退回消息正文。不会用 `飞书提及 …` 这种名字。续聊已有会话时不会改名。
-5. **先匹配再新建。** 新话题会先收集话题里的消息，抽出 `#830` 这类引用，再拿现有 Codex 会话标题做匹配。匹配用 LLM（模型名可配，默认 `gpt-6-luna`）。没有可信匹配才新建会话。话题和会话的绑定写在 SQLite 里，同一个话题后面的消息直接续上，不再重新匹配。
+3. **Codex runs in the configured InfraMon checkout.** The checkout and allowed root must exist, and the checkout must resolve inside that root. Both new and resumed runs use that working directory and explicit writable root with the `workspace-write` sandbox. Network access stays enabled for services such as Jenkins, and the CLI approval policy is `never`.
+4. **The bot stores a title for each new session.** Feishu uses the title format `[飞书] [时间] [#issue号] 内容摘要`, omitting the issue slot when there is no reference. The summary uses the GitHub issue title when available and the message text otherwise. Codex generates its own session title.
+5. **Match before starting a new session.** The bot uses issue references or a configurable LLM to match topic context against session titles already recorded in its SQLite state, including existing Feishu bindings. An unmatched topic starts a new session, whose ID arrives from the CLI when execution starts. Later messages in a bound topic resume that exact session.
 6. **续聊不再发「已读」。** 同一个话题第一次绑定会话时，话题里发一条 `已读，已关联 Codex 会话`。之后只给那条消息加 **Get** 表情，不再发第二条已读。
-7. **别人拿着写入锁就排队。** Codex 每个线程一把写入锁（桌面端也可能占着）。锁文件在 `$CODEX_HOME/thread-writer-locks/<id>.lock`（默认 `~/.codex/thread-writer-locks/`）。app-server 若返回 `already has an active writer`，话题里只发 **一条** 说明，然后把活排队，锁释放后自动继续。不会 fork，不会新建会话，不会杀掉对方进程，也不会删掉或偷走锁文件。每一轮结束后调用 `thread/unsubscribe`，让本进程放开自己的锁。
-8. **超时。** 一轮里 30 分钟没有任何 Codex 活动视为卡住：通知话题并 `turn/interrupt`。单轮硬上限 4 小时。两个时间都能改。
+7. **A held writer lock queues the turn.** The bot checks `$CODEX_HOME/thread-writer-locks/<id>.lock` and handles the CLI's writer-lock error if another process claims it first. The bot posts one notice and resumes the same session when the lock clears. Each CLI process releases its writer lock when it exits.
+8. **Timeouts.** After 30 minutes of inactivity or 4 hours in a single turn, the bot sends `SIGINT` to the CLI process and posts a notice in Feishu. Both limits are configurable.
 9. **不改 Codex 自己的库。** 不会打开 `state_5.sqlite`。本进程的状态在 `~/.local/state/lark-mention/`（SQLite + `events.jsonl` + `logs/`），路径可配。
 10. **飞书重推不会做两遍。** 用 `message_id` 去重。进程重启后，已经做完的不会再做；已经成功提交给 Codex 的那一轮也不会再提交一次（避免把同一句话写进会话两遍）。还没提交的会接着做。
 
@@ -123,7 +122,7 @@ App ID 必须是 `cli_` 加 16 位十六进制。官方 SDK 的长连接客户�
 | `LARK_MENTION_TIMEZONE`     | `Asia/Shanghai`                                                            |
 | `LARK_MENTION_CONFIG`       | 配置文件路径                                                               |
 | `LARK_MENTION_LOCK_POLL_MS` | `5000`                                                                     |
-| `LOG_LEVEL`                 | `info`（`debug` 时才打印 app-server 的 stderr）                            |
+| `LOG_LEVEL`                 | `info`                                                                     |
 
 不要把真实的 App Secret、GitHub token 或 classifier key 提交进仓库。
 
@@ -176,9 +175,9 @@ bash deploy/uninstall.sh
 
 ## 排障
 
-**写入锁。** 桌面版 Codex 正打开同一条会话时，app-server 会报 `already has an active writer`，锁文件在 `~/.codex/thread-writer-locks/<线程 id>.lock`。吗喽会在话题里说明一次并排队，等对方进程放开锁再继续。不要手动删这个文件：删了文件，原来的进程仍然占着已经打开的 inode，可能变成两个写入者。也不要为了腾锁去杀桌面端进程。
+**写入锁。** 桌面版 Codex 正打开同一条会话时，Codex CLI 会报 `already has an active writer`，锁文件在 `~/.codex/thread-writer-locks/<线程 id>.lock`。吗喽会在话题里说明一次并排队，等对方进程放开锁再继续。不要手动删这个文件：删了文件，原来的进程仍然占着已经打开的 inode，可能变成两个写入者。也不要为了腾锁去杀桌面端进程。
 
-**超时。** 30 分钟没有 `item/*` 或 `turn/*` 活动，会 `turn/interrupt` 并在话题里说明。4 小时到了也会中断，即使中间还有输出。改 `CODEX_IDLE_TIMEOUT_MS` 和 `CODEX_HARD_TIMEOUT_MS`。
+**超时。** Configure the idle and hard limits with `CODEX_IDLE_TIMEOUT_MS` and `CODEX_HARD_TIMEOUT_MS`.
 
 **退出码 78。** launchd 把 78（`EX_CONFIG`）当成配置错误，**不会**再把进程拉起来。常见原因：App ID / Secret / chat_id 没填，`infra-mon` 路径不是绝对路径或不存在，`cwd` 跑到允许根目录外面，或者 `codex` 不在 launchd 的 `PATH` 里。看 `~/.local/state/lark-mention/logs/launchd.err.log` 里的 `config.invalid`。改完配置后执行 `launchctl kickstart -k gui/$(id -u)/cn.mimiron.lark-mention`，或重新跑 `deploy/install.sh`。
 
@@ -186,19 +185,10 @@ bash deploy/uninstall.sh
 
 **同一条消息做了两遍。** 正常情况下 `message_id` 已写入 SQLite。若要清掉某一条的处理记录，停掉进程后编辑自己的 `state.sqlite`，不要去动 Codex 的 `state_5.sqlite`。
 
-## Codex 方法名
+## Codex CLI
 
-`src/codex/methods.ts` 和 `src/codex/client.ts` 使用的是公开文档里的 app-server 方法（2026-11-30 对照 [Codex App Server](https://learn.chatgpt.com/docs/app-server) 与 `openai/codex` 的 `app-server-protocol`）：
+`src/codex/client.ts` invokes [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode). Each turn runs in a separate process. The prompt goes to stdin, and the bot consumes JSONL events from stdout.
 
-- 握手：`initialize`，然后通知 `initialized`
-- 新会话：`thread/start`（`sandbox: "workspace-write"`，`approvalPolicy: "never"`）
-- 命名一次：`thread/name/set`
-- 续聊：`thread/resume`（`excludeTurns: true`）
-- 列会话：`thread/list`（带上 `cwd` 和 `appServer` 等 `sourceKinds`，否则列表默认只有 cli/vscode）
-- 开工：`turn/start`，`sandboxPolicy` 为 `{ "type": "workspaceWrite", "networkAccess": true }`
-- 卡住时：`turn/interrupt`
-- 回合结束：`thread/unsubscribe`，用来放开本进程的写入锁
-
-没有调用 `thread/fork`，也没有 `codex exec`。
-
-审批请求若仍然出现，工作目录在允许根目录内才 `accept`，否则 `decline`。这是为了不让回合一直挂着等人点；默认策略已经是 `never`。
+- New session with `codex exec -C <cwd> --sandbox workspace-write --json -`
+- Resume with `codex exec -C <cwd> --sandbox workspace-write --json resume <session-id> -`
+- Record the session ID from `thread.started` when `turn.started` confirms submission.

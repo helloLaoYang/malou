@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -53,7 +61,7 @@ describe("filtering", () => {
     orchestrator.accept(event);
     await orchestrator.drain();
     expect(codex.runs).toEqual([]);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
   });
 
   it("other bot mentioned", async () => {
@@ -93,7 +101,7 @@ describe("filtering", () => {
     second.orchestrator.accept(message);
     await second.orchestrator.drain();
     expect(second.codex.runs).toEqual([]);
-    expect(second.codex.created).toEqual([]);
+    expect(second.codex.createdThreadIds).toEqual([]);
     second.state.close();
   });
 });
@@ -174,7 +182,7 @@ describe("session matching", () => {
     });
     orchestrator.accept(inbound({ threadId: "omt_topic" }));
     await orchestrator.drain();
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(codex.runs).toEqual(["thr_830"]);
     expect(classifierInputs[0]?.issueRefs).toContain(830);
   });
@@ -206,17 +214,17 @@ describe("session matching", () => {
     expect(classifierInputs[0]?.topicText).toContain("#1154");
     expect(classifierInputs[0]?.topicText).toContain("#1158");
     expect(classifierInputs[0]?.issueRefs).toEqual(expect.arrayContaining([1154, 1158]));
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(codex.runs).toEqual(["thr_pr"]);
   });
 
   it("no ref and the classifier says no match creates a new session", async () => {
-    const { codex, orchestrator } = build({ match: null });
+    const { codex, orchestrator, state } = build({ match: null });
     orchestrator.accept(
       inbound({ rawContent: JSON.stringify({ text: "@_user_1 看一下构建失败" }) }),
     );
     await orchestrator.drain();
-    expect(codex.created).toEqual(["[飞书] [2026-11-30 16:11] 看一下构建失败"]);
+    expect(state.getBinding("omt_topic")?.title).toBe("[飞书] [2026-11-30 16:11] 看一下构建失败");
     expect(codex.runs).toEqual(["thr_1"]);
   });
 
@@ -230,7 +238,7 @@ describe("session matching", () => {
         await orchestrator.drain();
       })(),
     ).resolves.toBeUndefined();
-    expect(codex.created).toHaveLength(1);
+    expect(codex.createdThreadIds).toHaveLength(1);
     expect(codex.runs).toEqual(["thr_1"]);
     expect(feishu.replies.some((reply) => reply.text.startsWith("处理失败"))).toBe(false);
   });
@@ -245,7 +253,7 @@ describe("session matching", () => {
     );
     await first.orchestrator.drain();
     expect(first.classifierInputs).toHaveLength(callsAfterCreate);
-    expect(first.codex.created).toHaveLength(1);
+    expect(first.codex.createdThreadIds).toHaveLength(1);
     expect(first.codex.runs).toEqual(["thr_1", "thr_1"]);
   });
 });
@@ -266,14 +274,16 @@ describe("titles", () => {
   });
 
   it("takes the summary from the GitHub issue title", async () => {
-    const { codex, orchestrator } = build({ issueTitle: "修复 Jenkins 超时" });
+    const { orchestrator, state } = build({ issueTitle: "修复 Jenkins 超时" });
     orchestrator.accept(inbound());
     await orchestrator.drain();
-    expect(codex.created[0]).toBe("[飞书] [2026-11-30 16:11] [#830] 修复 Jenkins 超时");
+    expect(state.getBinding("omt_topic")?.title).toBe(
+      "[飞书] [2026-11-30 16:11] [#830] 修复 Jenkins 超时",
+    );
   });
 
   it("falls back to message text when the GitHub fetch fails", async () => {
-    const { codex, orchestrator } = build({
+    const { codex, orchestrator, state } = build({
       github: {
         fetchIssueTitle: async () => {
           throw new Error("GitHub 502");
@@ -284,7 +294,9 @@ describe("titles", () => {
       inbound({ rawContent: JSON.stringify({ text: "@_user_1 请看 #830 日志" }) }),
     );
     await orchestrator.drain();
-    expect(codex.created[0]).toBe("[飞书] [2026-11-30 16:11] [#830] 请看 #830 日志");
+    expect(state.getBinding("omt_topic")?.title).toBe(
+      "[飞书] [2026-11-30 16:11] [#830] 请看 #830 日志",
+    );
     expect(codex.runs).toEqual(["thr_1"]);
   });
 
@@ -298,13 +310,21 @@ describe("titles", () => {
     expect(Array.from(summaryPart).length).toBeLessThanOrEqual(40);
   });
 
-  it("sets the title exactly once on create and never on resume", async () => {
-    const { codex, orchestrator } = build({ issueTitle: "修复 Jenkins 超时" });
+  it("keeps the Feishu session title on resume", async () => {
+    const { codex, orchestrator, state } = build({ issueTitle: "修复 Jenkins 超时" });
     orchestrator.accept(inbound());
     await orchestrator.drain();
-    orchestrator.accept(inbound({ messageId: "om_2", threadId: "omt_topic" }));
+    const title = state.getBinding("omt_topic")?.title;
+    orchestrator.accept(
+      inbound({
+        messageId: "om_2",
+        threadId: "omt_topic",
+        rawContent: JSON.stringify({ text: "@_user_1 再查 #831" }),
+      }),
+    );
     await orchestrator.drain();
-    expect(codex.created).toHaveLength(1);
+    expect(state.getBinding("omt_topic")?.title).toBe(title);
+    expect(codex.createdThreadIds).toEqual(["thr_1"]);
     expect(codex.runs).toEqual(["thr_1", "thr_1"]);
   });
 });
@@ -364,7 +384,7 @@ describe("notices", () => {
         await orchestrator.drain();
       })(),
     ).resolves.toBeUndefined();
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(codex.runs).toEqual(["thr_new"]);
     const confirmations = feishu.replies.filter((reply) => reply.text.includes(CONFIRMATION_LEAD));
     expect(confirmations).toHaveLength(1);
@@ -388,14 +408,13 @@ describe("writer lock", () => {
     orchestrator.accept(inbound({ threadId: "omt_topic" }));
     await orchestrator.drain();
     expect(feishu.replies.filter((reply) => reply.text === LOCK_NOTICE)).toHaveLength(1);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(codex.runs).toEqual([]);
     expect(existsSync(lockFile)).toBe(true);
     const commands: string[] = [];
     await probeWriterLock({
       codexHome: home,
       threadId: "thr_existing",
-      ourPid: 1,
       run: async (command) => {
         commands.push(command);
         return { stdout: "4242\n", code: 0 };
@@ -407,7 +426,7 @@ describe("writer lock", () => {
     await orchestrator.tickLocks();
     await orchestrator.drain();
     expect(codex.runs).toEqual(["thr_existing"]);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -440,7 +459,7 @@ describe("writer lock", () => {
     expect(codex.turns.map((turn) => turn.threadId)).toEqual(["thr_existing", "thr_existing"]);
     expect(codex.turns[0]?.text).toContain("第一条排队");
     expect(codex.turns[1]?.text).toContain("第二条排队");
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
   });
 });
 
@@ -463,14 +482,11 @@ describe("timeouts", () => {
   it("30 minutes of no activity posts a stuck notice and asks the turn to stop", async () => {
     let now = Date.parse("2026-11-30T08:11:00Z");
     const { feishu, codex, orchestrator } = build({ now: () => new Date(now) });
-    codex.resumeAndRun = async (input) => {
-      input.onSubmitted?.();
+    const original = codex.run.bind(codex);
+    codex.run = async (input) => {
       input.onActivity?.();
       now += 30 * 60 * 1000;
-      const stopped = input.shouldStop?.() ?? "continue";
-      codex.turns.push({ threadId: input.threadId, text: input.text });
-      codex.runs.push(input.threadId);
-      return { status: "interrupted", text: "", stopped: stopped === "continue" ? null : stopped };
+      return original(input);
     };
     orchestrator.accept(inbound());
     await orchestrator.drain();
@@ -481,31 +497,29 @@ describe("timeouts", () => {
   it("enforces the 4 hour hard cap even when output is still arriving", async () => {
     let now = Date.parse("2026-11-30T08:11:00Z");
     const { feishu, codex, orchestrator } = build({ now: () => new Date(now) });
-    codex.resumeAndRun = async (input) => {
-      input.onSubmitted?.();
+    const original = codex.run.bind(codex);
+    codex.run = async (input) => {
       now += 4 * 60 * 60 * 1000;
       input.onActivity?.();
-      const stopped = input.shouldStop?.() ?? "continue";
-      codex.runs.push(input.threadId);
-      expect(stopped).toBe("hard");
-      return { status: "interrupted", text: "", stopped: "hard" };
+      return original(input);
     };
     orchestrator.accept(inbound());
     await orchestrator.drain();
     expect(feishu.replies.some((reply) => reply.text.includes("4 小时"))).toBe(true);
   });
 
-  it("app-server disconnect mid-turn posts a blocking notice, and does not claim a PR", async () => {
+  it("an interrupted CLI process posts an unconfirmed outcome", async () => {
     const { feishu, codex, orchestrator } = build();
-    codex.resumeAndRun = async () => {
-      throw new CodexDisconnectedError("codex app-server exited");
+    const original = codex.run.bind(codex);
+    codex.run = async (input) => {
+      await original(input);
+      throw new CodexDisconnectedError("codex exec exited");
     };
     orchestrator.accept(inbound());
     await orchestrator.drain();
     expect(feishu.replies.map((reply) => reply.text)).toContain(DISCONNECT_NOTICE);
-    expect(feishu.replies.some((reply) => reply.text.includes("创建或更新 PR"))).toBe(true);
     expect(feishu.replies.some((reply) => reply.text.includes("已经开了 PR"))).toBe(false);
-    expect(codex.created).toHaveLength(1);
+    expect(codex.createdThreadIds).toHaveLength(1);
   });
 });
 
@@ -526,7 +540,7 @@ describe("confinement", () => {
     symlinkSync(outside, link);
     expect(() => resolveInsideRoot(link, root)).toThrow(CwdNotAllowedError);
     expect(() => resolveInsideRoot(worktree, root)).toThrow(CwdNotAllowedError);
-    expect(resolveInsideRoot(worktree, worktree)).toBe(worktree);
+    expect(resolveInsideRoot(worktree, worktree)).toBe(realpathSync(worktree));
     rmSync(parent, { recursive: true, force: true });
   });
 
@@ -550,8 +564,9 @@ describe("confinement", () => {
       { ...envFor(worktree), INFRA_MON_ROOT: worktree, CODEX_ALLOWED_ROOT: worktree },
       { binExists: () => true },
     );
-    expect(configured.codex.cwd).toBe(worktree);
-    expect(configured.codex.allowedRoot).toBe(worktree);
+    const canonicalWorktree = realpathSync(worktree);
+    expect(configured.codex.cwd).toBe(canonicalWorktree);
+    expect(configured.codex.allowedRoot).toBe(canonicalWorktree);
     rmSync(parent, { recursive: true, force: true });
   });
 });

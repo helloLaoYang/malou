@@ -1,21 +1,10 @@
-import { isRecord, asString } from "../json.js";
-import { VERSION } from "../version.js";
-import { resolveInsideRoot } from "./confine.js";
-import { asWriterLockError, CodexDisconnectedError, JsonRpcError } from "./errors.js";
-import {
-  ApprovalRequest,
-  CLIENT_NAME,
-  CodexMethod,
-  CodexNotification,
-  THREAD_LIST_SOURCE_KINDS,
-} from "./methods.js";
-import { workspaceWritePolicy } from "./sandbox.js";
-import type { JsonRpcTransport } from "./transport.js";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 
-export interface CodexSessionSummary {
-  id: string;
-  title: string;
-}
+import { asString, isRecord } from "../json.js";
+import type { LogFn } from "../logging.js";
+import { resolveInsideRoot } from "./confine.js";
+import { CodexDisconnectedError, isWriterLockMessage, WriterLockBusyError } from "./errors.js";
 
 export interface TurnResult {
   status: string;
@@ -24,367 +13,246 @@ export interface TurnResult {
 }
 
 export interface RunTurnInput {
-  threadId: string;
+  threadId?: string;
   cwd: string;
   text: string;
   onActivity?: () => void;
-  onSubmitted?: () => void;
+  onSubmitted?: (threadId: string) => void;
   onProgress?: (line: string) => Promise<void> | void;
   shouldStop?: () => "continue" | "idle" | "hard";
 }
 
-export interface Sleeper {
-  sleep(ms: number): Promise<void>;
+interface RunningChild {
+  interrupt(): void;
+  closed: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-const defaultSleeper: Sleeper = {
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-};
+const WATCHDOG_POLL_MS = 1000;
+const INTERRUPT_GRACE_MS = 5000;
+const FAILURE_MESSAGE_LIMIT = 600;
 
-/**
- * Single client for `codex app-server`. Every JSON-RPC method this daemon sends lives here.
- */
-export class CodexAppServer {
-  private started = false;
-  private readonly collectors: TurnCollector[] = [];
+export class CodexExecClient {
+  private readonly children = new Set<RunningChild>();
+  private closing = false;
 
   constructor(
     private readonly options: {
-      transport: JsonRpcTransport;
+      bin: string;
+      codexHome: string;
       allowedRoot: string;
       model?: string;
-      pollMs?: number;
-      sleeper?: Sleeper;
+      log?: LogFn;
     },
-  ) {
-    options.transport.onNotification((method, params) => {
-      for (const collector of this.collectors) collector.push(method, params);
-    });
-    options.transport.onServerRequest((method, params) => this.handleServerRequest(method, params));
-    options.transport.onClose((error) => {
-      for (const collector of this.collectors) collector.fail(error);
-    });
-  }
+  ) {}
 
-  get childPid(): number | undefined {
-    return this.options.transport.childPid;
-  }
-
-  async start(): Promise<void> {
-    if (this.started) return;
-    await this.options.transport.request(CodexMethod.initialize, {
-      clientInfo: {
-        name: CLIENT_NAME,
-        title: "冯杨的吗喽",
-        version: VERSION,
+  async run(input: RunTurnInput): Promise<TurnResult> {
+    if (this.closing) throw new CodexDisconnectedError();
+    const root = resolveInsideRoot(this.options.allowedRoot, this.options.allowedRoot);
+    const cwd = resolveInsideRoot(input.cwd, root);
+    const args = this.commandArgs(cwd, root, input.threadId);
+    const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: this.options.codexHome };
+    delete env.FEISHU_APP_SECRET;
+    const child = spawn(this.options.bin, args, {
+      cwd,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const stdout = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    const stderr = createInterface({ input: child.stderr, crlfDelay: Infinity });
+    let killTimer: NodeJS.Timeout | undefined;
+    let childError: Error | undefined;
+    const running: RunningChild = {
+      interrupt() {
+        if (killTimer || child.exitCode !== null || child.signalCode !== null) return;
+        child.kill("SIGINT");
+        killTimer = setTimeout(() => child.kill("SIGKILL"), INTERRUPT_GRACE_MS);
       },
-    });
-    await this.options.transport.notify(CodexMethod.initialized, {});
-    this.started = true;
-  }
+      closed: new Promise((resolve) => {
+        child.on("error", (error) => {
+          childError = error;
+        });
+        child.once("close", (code, signal) => {
+          clearTimeout(killTimer);
+          resolve({ code, signal });
+        });
+      }),
+    };
+    this.children.add(running);
 
-  async listSessions(): Promise<CodexSessionSummary[]> {
-    await this.start();
-    const sessions: CodexSessionSummary[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 10 && sessions.length < 300; page += 1) {
-      const params: Record<string, unknown> = {
-        limit: 100,
-        cwd: [this.options.allowedRoot],
-        sourceKinds: [...THREAD_LIST_SOURCE_KINDS],
-        archived: false,
-        sortKey: "updated_at",
-      };
-      if (cursor) params.cursor = cursor;
-      const result = await this.request(CodexMethod.threadList, params, "");
-      const record = asRecord(result);
-      const data = record && Array.isArray(record.data) ? record.data : [];
-      for (const item of data) {
-        const thread = asRecord(item);
-        const id = thread ? asString(thread.id) : undefined;
-        const title = thread ? asString(thread.name) : undefined;
-        if (id && title?.trim()) sessions.push({ id, title: title.trim() });
+    let stopped: TurnResult["stopped"] = null;
+    let threadId: string | undefined;
+    let submitted = false;
+    let completed = false;
+    let writerLocked = false;
+    let failure: string | undefined;
+    let callbackError: unknown;
+    const texts = new Map<string, string>();
+    let progress = Promise.resolve();
+
+    const handleEvent = (line: string): void => {
+      const event = parseEvent(line);
+      if (!event) return;
+      input.onActivity?.();
+      switch (event.type) {
+        case "thread.started":
+          threadId = asString(event.thread_id);
+          return;
+        case "turn.started":
+          if (!threadId || (input.threadId && threadId !== input.threadId)) {
+            throw new Error("codex exec reported an unexpected session id");
+          }
+          if (!submitted) {
+            submitted = true;
+            input.onSubmitted?.(threadId);
+          }
+          return;
+        case "turn.completed":
+          completed = true;
+          return;
+        case "turn.failed":
+          failure = isRecord(event.error) ? asString(event.error.message) : undefined;
+          return;
+        case "error":
+          failure = asString(event.message);
+          return;
       }
-      const next = record ? asString(record.nextCursor) : undefined;
-      if (!next) break;
-      cursor = next;
-    }
-    return sessions;
-  }
 
-  /** Create a thread and name it exactly once. Does not rename on later turns. */
-  async createSession(input: { cwd: string; title: string }): Promise<{ id: string }> {
-    if (input.title.includes("飞书提及")) {
-      throw new Error("refusing session title that contains 飞书提及");
-    }
-    const cwd = resolveInsideRoot(input.cwd, this.options.allowedRoot);
-    await this.start();
-    const started = await this.request(
-      CodexMethod.threadStart,
-      {
-        cwd,
-        sandbox: "workspace-write",
-        approvalPolicy: "never",
-        serviceName: CLIENT_NAME,
-        ...(this.options.model ? { model: this.options.model } : {}),
-      },
-      "",
-    );
-    const id = threadIdFrom(started);
-    if (!id) throw new Error("thread/start did not return a thread id");
-    await this.request(CodexMethod.threadNameSet, { threadId: id, name: input.title }, id);
-    return { id };
-  }
+      const item = isRecord(event.item) ? event.item : undefined;
+      if (!item) return;
+      if (event.type === "item.completed" && item.type === "agent_message") {
+        const id = asString(item.id);
+        const text = asString(item.text);
+        if (id && text?.trim()) texts.set(id, text);
+      }
+      const notice = progressLine(event.type, item);
+      if (notice) {
+        progress = progress
+          .then(() => input.onProgress?.(notice))
+          .catch((error: unknown) => {
+            this.options.log?.("codex.progress_failed", {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
+      }
+    };
 
-  async resumeAndRun(input: RunTurnInput): Promise<TurnResult> {
-    const cwd = resolveInsideRoot(input.cwd, this.options.allowedRoot);
-    await this.start();
-    const threadId = input.threadId;
-    await this.request(
-      CodexMethod.threadResume,
-      {
-        threadId,
-        excludeTurns: true,
-        cwd,
-        sandbox: "workspace-write",
-        approvalPolicy: "never",
-      },
-      threadId,
-    );
-    const collector = new TurnCollector();
-    this.collectors.push(collector);
-    let stopped: "idle" | "hard" | null = null;
-    let turnId = "";
-    const sleeper = this.options.sleeper ?? defaultSleeper;
-    const pollMs = this.options.pollMs ?? 1000;
-    let stopLoop = false;
-    const stopper = (async () => {
+    const failCallback = (error: unknown): void => {
+      callbackError = error;
+      running.interrupt();
+    };
+    stdout.on("line", (line: string) => {
+      if (callbackError !== undefined) return;
       try {
-        while (!stopLoop) {
-          await sleeper.sleep(pollMs);
-          if (stopLoop || !turnId || stopped) continue;
-          const decision = input.shouldStop?.() ?? "continue";
-          if (decision === "continue") continue;
-          stopped = decision;
-          await this.request(CodexMethod.turnInterrupt, { threadId, turnId }, threadId);
-        }
-      } catch {
-        // The turn result is what the caller waits on. A failed interrupt still unsubscribes below.
+        handleEvent(line);
+      } catch (error) {
+        failCallback(error);
       }
-    })();
+    });
+    stderr.on("line", (line: string) => {
+      if (isWriterLockMessage(line)) writerLocked = true;
+    });
+    child.stdin.on("error", () => {
+      // The process may close stdin early; its exit and JSONL events describe the outcome.
+    });
+    child.stdin.end(input.text);
+
+    const watchdog = input.shouldStop
+      ? setInterval(() => {
+          if (stopped || callbackError !== undefined) return;
+          try {
+            const decision = input.shouldStop?.();
+            if (!decision || decision === "continue") return;
+            stopped = decision;
+            running.interrupt();
+          } catch (error) {
+            failCallback(error);
+          }
+        }, WATCHDOG_POLL_MS)
+      : undefined;
+
+    let exit;
     try {
-      const started = await this.request(
-        CodexMethod.turnStart,
-        {
-          threadId,
-          cwd,
-          approvalPolicy: "never",
-          sandboxPolicy: workspaceWritePolicy(this.options.allowedRoot),
-          input: [{ type: "text", text: input.text }],
-          ...(this.options.model ? { model: this.options.model } : {}),
-        },
-        threadId,
-      );
-      turnId = turnIdFrom(started);
-      if (!turnId) throw new Error("turn/start did not return a turn id");
-      input.onSubmitted?.();
-      collector.bind(turnId, threadId, input.onActivity, input.onProgress);
-      const outcome = await collector.done;
-      return { status: outcome.status, text: outcome.text, stopped };
+      exit = await running.closed;
     } finally {
-      stopLoop = true;
-      this.collectors.splice(this.collectors.indexOf(collector), 1);
-      void stopper;
-      try {
-        await this.request(CodexMethod.threadUnsubscribe, { threadId }, threadId);
-      } catch {
-        // Unsubscribing releases our writer lock. A failed unsubscribe must not hide the turn result.
-      }
+      clearInterval(watchdog);
+      stdout.close();
+      stderr.close();
+      this.children.delete(running);
     }
+    await progress;
+
+    const text = [...texts.values()].join("\n").trim();
+    if (callbackError !== undefined) throw callbackError;
+    if (stopped) return { status: "interrupted", text, stopped };
+    if (exit.code === 0 && completed && submitted) {
+      return { status: "completed", text, stopped: null };
+    }
+    this.options.log?.("codex.exec_failed", exit);
+    if (
+      !submitted &&
+      input.threadId &&
+      (writerLocked || (failure && isWriterLockMessage(failure)))
+    ) {
+      throw new WriterLockBusyError(input.threadId);
+    }
+    if (childError) throw new CodexDisconnectedError(childError.message);
+    if (failure) {
+      throw new Error(
+        failure.length > FAILURE_MESSAGE_LIMIT
+          ? `${failure.slice(0, FAILURE_MESSAGE_LIMIT)}…`
+          : failure,
+      );
+    }
+    if (exit.code !== null && exit.code !== 0) {
+      throw new Error(`codex exec exited with code ${exit.code}`);
+    }
+    throw new CodexDisconnectedError("codex exec stopped before the turn completed");
   }
 
   async close(): Promise<void> {
-    await this.options.transport.close();
+    this.closing = true;
+    const children = [...this.children];
+    for (const child of children) child.interrupt();
+    await Promise.all(children.map((child) => child.closed));
   }
 
-  private async request(method: string, params: unknown, threadId: string): Promise<unknown> {
-    try {
-      return await this.options.transport.request(method, params);
-    } catch (error) {
-      if (error instanceof CodexDisconnectedError) throw error;
-      const locked = asWriterLockError(error, threadId);
-      if (locked) throw locked;
-      if (error instanceof JsonRpcError) throw error;
-      throw error;
-    }
-  }
-
-  private async handleServerRequest(method: string, params: unknown): Promise<unknown> {
-    const record = asRecord(params) ?? {};
-    const cwd = asString(record.cwd) ?? this.options.allowedRoot;
-    const allowed = cwdIsAllowed(cwd, this.options.allowedRoot);
-    if (method === ApprovalRequest.command || method === ApprovalRequest.fileChange) {
-      return { decision: allowed ? "accept" : "decline" };
-    }
-    if (method === ApprovalRequest.permissions) {
-      return {
-        permissions: allowed ? (record.permissions ?? {}) : {},
-        scope: "turn",
-      };
-    }
-    if (method === ApprovalRequest.elicitation) {
-      return { action: "decline", content: null };
-    }
-    throw new Error(`unsupported app-server request ${method}`);
+  private commandArgs(cwd: string, root: string, threadId: string | undefined): string[] {
+    const args = [
+      "exec",
+      "-C",
+      cwd,
+      "--sandbox",
+      "workspace-write",
+      "-c",
+      'approval_policy="never"',
+      "-c",
+      `sandbox_workspace_write.writable_roots=${JSON.stringify([root])}`,
+      "-c",
+      "sandbox_workspace_write.network_access=true",
+      "--json",
+    ];
+    if (this.options.model) args.push("--model", this.options.model);
+    if (threadId) args.push("resume", "--", threadId);
+    args.push("-");
+    return args;
   }
 }
 
-function cwdIsAllowed(cwd: string, allowedRoot: string): boolean {
+function parseEvent(line: string): Record<string, unknown> | undefined {
   try {
-    resolveInsideRoot(cwd, allowedRoot);
-    return true;
+    const value: unknown = JSON.parse(line);
+    if (isRecord(value)) return value;
   } catch {
-    return false;
+    // Stdout can still contain CLI diagnostics outside the JSONL stream.
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined;
-}
-
-function threadIdFrom(result: unknown): string | undefined {
-  const record = asRecord(result);
-  const thread = record ? asRecord(record.thread) : undefined;
-  return thread ? asString(thread.id) : undefined;
-}
-
-function turnIdFrom(result: unknown): string {
-  const record = asRecord(result);
-  const turn = record ? asRecord(record.turn) : undefined;
-  return (turn && asString(turn.id)) || "";
-}
-
-class TurnCollector {
-  readonly done: Promise<{ status: string; text: string }>;
-  private resolveDone: (value: { status: string; text: string }) => void = () => undefined;
-  private rejectDone: (error: Error) => void = () => undefined;
-  private turnId = "";
-  private threadId = "";
-  private bound = false;
-  private pendingError: Error | undefined;
-  private readonly buffered: Array<{ method: string; params: unknown }> = [];
-  private readonly texts = new Map<string, string>();
-  private textOrder: string[] = [];
-  private settled = false;
-
-  constructor() {
-    this.done = new Promise((resolve, reject) => {
-      this.resolveDone = resolve;
-      this.rejectDone = reject;
-    });
-  }
-
-  bind(
-    turnId: string,
-    threadId: string,
-    onActivity?: () => void,
-    onProgress?: (line: string) => Promise<void> | void,
-  ): void {
-    this.turnId = turnId;
-    this.threadId = threadId;
-    this.onActivity = onActivity;
-    this.onProgress = onProgress;
-    this.bound = true;
-    if (this.pendingError) {
-      this.fail(this.pendingError);
-      return;
-    }
-    const pending = this.buffered.splice(0);
-    for (const item of pending) this.handle(item.method, item.params);
-  }
-
-  fail(error: Error): void {
-    if (this.settled) return;
-    if (!this.bound) {
-      this.pendingError = error;
-      return;
-    }
-    this.settled = true;
-    this.rejectDone(error);
-  }
-
-  private onActivity: (() => void) | undefined;
-  private onProgress: ((line: string) => Promise<void> | void) | undefined;
-
-  push(method: string, params: unknown): void {
-    if (!this.bound) {
-      this.buffered.push({ method, params });
-      return;
-    }
-    this.handle(method, params);
-  }
-
-  private handle(method: string, params: unknown): void {
-    if (this.settled) return;
-    const record = asRecord(params) ?? {};
-    const eventThread = asString(record.threadId);
-    if (eventThread && eventThread !== this.threadId) return;
-    const turn = asRecord(record.turn);
-    const eventTurn = asString(record.turnId) ?? (turn ? asString(turn.id) : undefined);
-    if (eventTurn && eventTurn !== this.turnId) return;
-    this.onActivity?.();
-    if (method === CodexNotification.itemCompleted || method === CodexNotification.itemStarted) {
-      const progress = progressLine(method, record);
-      if (progress) void this.onProgress?.(progress);
-      const agent = agentText(record);
-      if (agent && method === CodexNotification.itemCompleted) {
-        if (!this.texts.has(agent.itemId)) this.textOrder.push(agent.itemId);
-        this.texts.set(agent.itemId, agent.text);
-      }
-    }
-    if (
-      method === CodexNotification.agentMessageDelta ||
-      method === CodexNotification.commandOutputDelta
-    ) {
-      return;
-    }
-    if (method === CodexNotification.turnCompleted) {
-      const status = (turn && asString(turn.status)) || "completed";
-      this.finish(status);
-    }
-  }
-
-  private finish(status: string): void {
-    if (this.settled) return;
-    this.settled = true;
-    const text = this.textOrder
-      .map((id) => this.texts.get(id) ?? "")
-      .filter((item) => item.trim())
-      .join("\n")
-      .trim();
-    this.resolveDone({ status, text });
-    void this.rejectDone;
-  }
-}
-
-function progressLine(method: string, params: Record<string, unknown>): string | undefined {
-  const item = asRecord(params.item);
-  if (!item) return undefined;
-  if (item.type === "commandExecution" && method === CodexNotification.itemStarted) {
-    const command = asString(item.command);
-    if (!command) return undefined;
-    const flat = command.replace(/\s+/g, " ").trim();
-    return `正在执行：${flat.length > 180 ? `${flat.slice(0, 180)}…` : flat}`;
-  }
-  if (item.type === "fileChange" && method === CodexNotification.itemCompleted) return "已修改文件";
   return undefined;
 }
 
-function agentText(params: Record<string, unknown>): { itemId: string; text: string } | undefined {
-  const item = asRecord(params.item);
-  if (!item || item.type !== "agentMessage") return undefined;
-  const text = asString(item.text);
-  const itemId = asString(item.id);
-  if (!text || !itemId) return undefined;
-  return { itemId, text };
+function progressLine(type: unknown, item: Record<string, unknown>): string | undefined {
+  if (type === "item.started" && item.type === "command_execution") {
+    const command = asString(item.command)?.replace(/\s+/g, " ").trim();
+    if (command) return `正在执行：${command.length > 180 ? `${command.slice(0, 180)}…` : command}`;
+  }
+  if (type === "item.completed" && item.type === "file_change") return "已修改文件";
+  return undefined;
 }

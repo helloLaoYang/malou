@@ -2,7 +2,7 @@
   "name": "malou",
   "version": "0.1.0",
   "private": true,
-  "description": "冯杨的吗喽：在飞书群里 @ 之后，把话题交给本机 Codex app-server（infra-mon）",
+  "description": "Route Feishu mentions to the local Codex CLI in the InfraMon checkout.",
   "type": "module",
   "engines": {
     "node": ">=24"
