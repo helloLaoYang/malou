@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,8 +17,8 @@ describe("resolveInsideRoot", () => {
     dirs.push(root);
     const child = path.join(root, "services");
     mkdirSync(child);
-    expect(resolveInsideRoot(root, root)).toBe(root);
-    expect(resolveInsideRoot(child, root)).toBe(child);
+    expect(resolveInsideRoot(root, root)).toBe(realpathSync(root));
+    expect(resolveInsideRoot(child, root)).toBe(realpathSync(child));
   });
 
   it("refuses a sibling path and a symlink that escapes the root", () => {

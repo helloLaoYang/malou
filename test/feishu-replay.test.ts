@@ -5,14 +5,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CONFIRMATION_LEAD, LOCK_NOTICE } from "../src/copy.js";
+import { CodexDisconnectedError } from "../src/codex/errors.js";
+import { CONFIRMATION_LEAD, DISCONNECT_NOTICE, LOCK_NOTICE } from "../src/copy.js";
 import { deterministicMatch } from "../src/matcher/classifier.js";
 import type { InboundMessage } from "../src/feishu/events.js";
-import { Orchestrator, type CodexGateway, type FeishuGateway } from "../src/router/orchestrator.js";
+import { Orchestrator, type FeishuGateway } from "../src/router/orchestrator.js";
 import { requestsNewSession } from "../src/router/new-session.js";
 import { StateStore } from "../src/session/store.js";
 import { TurnWatchdog } from "../src/turn/timeout.js";
 import { loadFixtures, type TopicFixture } from "./feishu-replay-load.js";
+import { FakeCodex } from "./harness.js";
 
 vi.mock("@larksuiteoapi/node-sdk", () => {
   class DeniedFeishuClient {
@@ -75,7 +77,8 @@ describe("real Feishu topic replay", () => {
       expect(replay.mainTimelinePosts).toEqual([]);
       expect(replay.feishu.replies.every((reply) => reply.kind === "reply-in-thread")).toBe(true);
       expect(replay.feishu.reactions).toEqual(topic.jobs.map((job) => `${job.message_id}:Get`));
-      for (const title of replay.codex.created) {
+      expect(replay.newSessionTitles).toHaveLength(replay.codex.createdThreadIds.length);
+      for (const title of replay.newSessionTitles) {
         expect(title).toMatch(/^\[飞书\] \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]( \[#\d+\])? \S/);
         expect(title).not.toContain("飞书提及");
         expect(title).not.toContain("[#]");
@@ -101,7 +104,7 @@ describe("cross-cutting fixture scenarios", () => {
     );
     await orchestrator.drain();
     expect(codex.runs).toEqual([]);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(feishu.replies).toEqual([]);
     expect(feishu.reactions).toEqual([]);
   });
@@ -114,7 +117,7 @@ describe("cross-cutting fixture scenarios", () => {
     await orchestrator.drain();
     expect(feishu.replies[0]?.kind).toBe("reply-in-thread");
     expect(feishu.replies[0]?.messageId).toBe(main.message_id);
-    expect(codex.created).toHaveLength(1);
+    expect(codex.createdThreadIds).toHaveLength(1);
 
     const threaded = fixtures.scenarios.messageFilter.samples.accepted_in_thread[0];
     if (!threaded) throw new Error("missing in-thread sample");
@@ -149,7 +152,7 @@ describe("cross-cutting fixture scenarios", () => {
     orchestrator.accept(message);
     await orchestrator.drain();
     expect(codex.runs).toEqual(["sess_codex_830_final"]);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(feishu.replies.filter((reply) => reply.text === "构建已恢复")).toHaveLength(1);
     expect(feishu.replies.some((reply) => reply.text.includes(CONFIRMATION_LEAD))).toBe(false);
   });
@@ -176,13 +179,13 @@ describe("cross-cutting fixture scenarios", () => {
     );
     await orchestrator.drain();
     expect(feishu.replies.filter((reply) => reply.text === LOCK_NOTICE)).toHaveLength(1);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(codex.runs).toEqual([]);
     locks.current = "free";
     await orchestrator.tickLocks();
     await orchestrator.drain();
     expect(codex.runs).toEqual(["sess_codex_830_final", "sess_codex_830_final"]);
-    expect(codex.created).toEqual([]);
+    expect(codex.createdThreadIds).toEqual([]);
     expect(feishu.replies.filter((reply) => reply.text === LOCK_NOTICE)).toHaveLength(1);
   });
 
@@ -210,11 +213,11 @@ describe("cross-cutting fixture scenarios", () => {
     const replay = await replayTopic(topic, {
       failFirstTurn: true,
     });
-    expect(replay.codex.created).toHaveLength(1);
-    expect(replay.codex.created[0]).toContain("[#1154]");
+    expect(replay.codex.createdThreadIds).toHaveLength(1);
+    expect(replay.newSessionTitles[0]).toContain("[#1154]");
     expect(new Set(replay.codex.runs)).toEqual(new Set([replay.codex.runs[0]]));
     expect(replay.codex.runs.length).toBeGreaterThanOrEqual(2);
-    expect(replay.feishu.replies.some((reply) => reply.text.includes("中途断开"))).toBe(true);
+    expect(replay.feishu.replies.some((reply) => reply.text === DISCONNECT_NOTICE)).toBe(true);
     expect(replay.feishu.replies.some((reply) => reply.text.includes("已经开了 PR"))).toBe(false);
     const confirmations = replay.feishu.replies.filter((reply) =>
       reply.text.includes(CONFIRMATION_LEAD),
@@ -235,23 +238,23 @@ function assertTopic(topic: TopicFixture, replay: Replay): void {
   );
   if (topic.id === "topic-1087-bug") {
     expect(requestsNewSession(topic.jobs[1]?.event.content ?? "")).toBe(true);
-    expect(replay.codex.created).toHaveLength(2);
+    expect(replay.codex.createdThreadIds).toHaveLength(2);
     expect(replay.codex.runs[0]).not.toBe(replay.codex.runs[1]);
     // The new-session message names issue 967 as 主需求. The topic started on 1087.
-    expect(replay.codex.created[1]).toMatch(/\[#(967|1087)\]/);
+    expect(replay.newSessionTitles[1]).toMatch(/\[#(967|1087)\]/);
     expect(confirmations.length).toBeGreaterThanOrEqual(2);
     return;
   }
   expect(new Set(replay.codex.runs).size).toBe(1);
   if (replay.prebound) {
-    expect(replay.codex.created).toEqual([]);
+    expect(replay.codex.createdThreadIds).toEqual([]);
     expect(confirmations).toHaveLength(0);
     expect(replay.codex.runs.every((id) => id === replay.preboundId)).toBe(true);
     return;
   }
-  expect(replay.codex.created).toHaveLength(1);
+  expect(replay.codex.createdThreadIds).toHaveLength(1);
   expect(confirmations).toHaveLength(1);
-  const title = replay.codex.created[0] ?? "";
+  const title = replay.newSessionTitles[0] ?? "";
   switch (topic.id) {
     case "topic-1154-device-detail":
       expect(title).toContain("[2026-11-16 15:09]");
@@ -261,7 +264,7 @@ function assertTopic(topic: TopicFixture, replay: Replay): void {
     case "topic-1166-datepicker":
       expect(title).toContain("[#1166]");
       expect(title).toContain("时间选择器");
-      expect(replay.codex.created).toHaveLength(1);
+      expect(replay.codex.createdThreadIds).toHaveLength(1);
       break;
     case "topic-830-personnel":
       expect(title).toContain("[#830]");
@@ -301,7 +304,8 @@ function assertTopic(topic: TopicFixture, replay: Replay): void {
 
 interface Replay {
   feishu: ReplayFeishu;
-  codex: ReplayCodex;
+  codex: FakeCodex;
+  newSessionTitles: string[];
   prebound: boolean;
   preboundId: string | null;
   mainTimelinePosts: string[];
@@ -327,15 +331,14 @@ async function replayTopic(
   });
   let failed = false;
   if (options?.failFirstTurn) {
-    const original = replay.codex.resumeAndRun.bind(replay.codex);
-    replay.codex.resumeAndRun = async (input) => {
+    const original = replay.codex.run.bind(replay.codex);
+    replay.codex.run = async (input) => {
+      const result = await original(input);
       if (!failed) {
         failed = true;
-        throw new (await import("../src/codex/errors.js")).CodexDisconnectedError(
-          "Codex app-server disconnected",
-        );
+        throw new CodexDisconnectedError("codex exec exited");
       }
-      return original(input);
+      return result;
     };
   }
   for (const job of topic.jobs) {
@@ -343,9 +346,13 @@ async function replayTopic(
     replay.orchestrator.accept(jobToInbound(job));
     await replay.orchestrator.drain();
   }
+  const newSessionPrefix = `${CONFIRMATION_LEAD}\n已新建：`;
   return {
     feishu: replay.feishu,
     codex: replay.codex,
+    newSessionTitles: replay.feishu.replies
+      .filter((reply) => reply.text.startsWith(newSessionPrefix))
+      .map((reply) => reply.text.slice(newSessionPrefix.length)),
     prebound,
     preboundId: prebound ? (session?.id ?? null) : null,
     mainTimelinePosts: replay.feishu.mainTimelinePosts,
@@ -456,32 +463,6 @@ class ReplayFeishu implements FeishuGateway {
   }
 }
 
-class ReplayCodex implements CodexGateway {
-  readonly created: string[] = [];
-  readonly runs: string[] = [];
-  sessions: Array<{ id: string; title: string }> = [];
-  private seq = 0;
-  async listSessions(): Promise<Array<{ id: string; title: string }>> {
-    return this.sessions;
-  }
-  async createSession(input: { cwd: string; title: string }): Promise<{ id: string }> {
-    this.created.push(input.title);
-    this.seq += 1;
-    const id = `thr_new_${this.seq}`;
-    this.sessions.push({ id, title: input.title });
-    return { id };
-  }
-  async resumeAndRun(input: {
-    threadId: string;
-    text: string;
-    onSubmitted?: () => void;
-  }): Promise<{ status: string; text: string; stopped: null }> {
-    input.onSubmitted?.();
-    this.runs.push(input.threadId);
-    return { status: "completed", text: "构建已恢复", stopped: null };
-  }
-}
-
 function setup(options: {
   threadId: string;
   sessions?: Array<{ id: string; title: string }>;
@@ -494,7 +475,7 @@ function setup(options: {
   const state = new StateStore(dir);
   const feishu = new ReplayFeishu(options.threadId);
   feishu.topicMessages = options.topicMessages ?? [];
-  const codex = new ReplayCodex();
+  const codex = new FakeCodex();
   codex.sessions = options.sessions ? [...options.sessions] : [];
   const locks = {
     current: options.lock ?? ("free" as "free" | "other"),

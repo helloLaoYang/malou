@@ -39,13 +39,12 @@ export interface FeishuGateway {
 
 export interface CodexGateway {
   listSessions(): Promise<Array<{ id: string; title: string }>>;
-  createSession(input: { cwd: string; title: string }): Promise<{ id: string }>;
-  resumeAndRun(input: {
-    threadId: string;
+  run(input: {
+    threadId?: string;
     cwd: string;
     text: string;
     onActivity?: () => void;
-    onSubmitted?: () => void;
+    onSubmitted?: (threadId: string) => void;
     onProgress?: (line: string) => Promise<void> | void;
     shouldStop?: () => "continue" | "idle" | "hard";
   }): Promise<{ status: string; text: string; stopped: "idle" | "hard" | null }>;
@@ -72,7 +71,7 @@ export interface OrchestratorOptions {
 }
 
 interface SessionChoice {
-  id: string;
+  id?: string;
   title: string;
   created: boolean;
   issueNumber?: number;
@@ -131,17 +130,28 @@ export class Orchestrator {
   async recover(): Promise<void> {
     for (const job of this.options.store.listRecoverable()) {
       if (job.phase === "submitted") {
+        let topicKey = job.topicKey ?? job.payload.threadId;
         try {
-          await this.options.feishu.replyInThread(
+          const reply = await this.options.feishu.replyInThread(
             job.payload.messageId,
             RESTART_NOTICE,
             feishuUuid(`restart:${job.payload.messageId}`),
           );
+          topicKey ??= reply.threadId;
         } catch (error) {
           this.log("router.restart_notice_failed", {
             message_id: job.messageId,
             error: error instanceof Error ? error.message : String(error),
           });
+        }
+        if (
+          topicKey &&
+          job.createdSession &&
+          job.codexThreadId &&
+          job.title &&
+          this.options.store.getBinding(topicKey)?.codexThreadId !== job.codexThreadId
+        ) {
+          this.bindUnconfirmedSession(topicKey, job.codexThreadId, job.title);
         }
         this.options.store.markDone(job.messageId);
         this.log("router.turn_interrupted_by_restart", { message_id: job.messageId });
@@ -285,7 +295,9 @@ export class Orchestrator {
         );
       } catch (error) {
         const locked = asWriterLockError(error, binding.codexThreadId);
-        if (!locked) throw error;
+        if (!locked || this.options.store.getJob(message.messageId)?.phase === "submitted") {
+          throw error;
+        }
         await this.queueForLock(message, binding.codexThreadId, binding.feishuThreadId);
         return "blocked";
       }
@@ -299,22 +311,25 @@ export class Orchestrator {
 
     const corpus = await this.corpusFor(route, text);
     const choice = await this.resolveSession(message, corpus, text, { forceNew });
-    const lock = await this.options.locks.status(choice.id);
-    if (lock === "other") {
-      await this.queueForLock(
-        message,
-        choice.id,
-        route.kind === "existing-topic" ? route.threadId : undefined,
-        choice,
-      );
-      return "blocked";
+    const threadId = choice.id;
+    if (threadId) {
+      const lock = await this.options.locks.status(threadId);
+      if (lock === "other") {
+        await this.queueForLock(
+          message,
+          threadId,
+          route.kind === "existing-topic" ? route.threadId : undefined,
+          choice,
+        );
+        return "blocked";
+      }
+      await this.postConfirmation(message, route, { ...choice, id: threadId });
+      await this.react(message);
     }
-    await this.postConfirmation(message, route, choice);
-    await this.react(message);
     try {
       await this.executeTurn(
         message,
-        choice.id,
+        threadId,
         buildTurnPrompt({
           text,
           context: corpus,
@@ -322,12 +337,18 @@ export class Orchestrator {
           issueTitle: choice.issueTitle,
           repo: this.options.githubRepo,
         }),
+        threadId ? undefined : { route, title: choice.title },
       );
     } catch (error) {
-      const locked = asWriterLockError(error, choice.id);
-      if (!locked) throw error;
+      if (
+        !threadId ||
+        !asWriterLockError(error, threadId) ||
+        this.options.store.getJob(message.messageId)?.phase === "submitted"
+      ) {
+        throw error;
+      }
       const bound = this.topicFor(message, route);
-      await this.queueForLock(message, choice.id, bound, choice);
+      await this.queueForLock(message, threadId, bound, choice);
       return "blocked";
     }
     this.options.store.markDone(message.messageId);
@@ -425,14 +446,7 @@ export class Orchestrator {
       issueNumber,
       summary: sanitizeSummary(issueTitle ?? text),
     });
-    const created = await this.options.codex.createSession({ cwd: this.options.cwd, title });
-    this.options.store.updateJob(message.messageId, {
-      codexThreadId: created.id,
-      title,
-      createdSession: true,
-    });
-    this.log("router.session_created", { thread_id: created.id, message_id: message.messageId });
-    return { id: created.id, title, created: true, issueNumber, issueTitle };
+    return { title, created: true, issueNumber, issueTitle };
   }
 
   private async confirmationPlan(
@@ -462,7 +476,7 @@ export class Orchestrator {
   private async postConfirmation(
     message: InboundMessage,
     route: ThreadRoute,
-    choice: Pick<SessionChoice, "id" | "title" | "created">,
+    choice: Required<Pick<SessionChoice, "id" | "title" | "created">>,
     force = false,
   ): Promise<void> {
     const known =
@@ -506,7 +520,7 @@ export class Orchestrator {
     message: InboundMessage,
     codexThreadId: string,
     topicKey: string | undefined,
-    choice?: Pick<SessionChoice, "id" | "title" | "created">,
+    choice?: Pick<SessionChoice, "title" | "created">,
   ): Promise<void> {
     const anchor = message.rootId || message.messageId;
     const noticeKey = topicKey ?? `msg:${message.messageId}`;
@@ -553,10 +567,22 @@ export class Orchestrator {
     }
   }
 
+  private bindUnconfirmedSession(topicKey: string, id: string, title: string): void {
+    this.options.store.upsertBinding({
+      feishuThreadId: topicKey,
+      codexThreadId: id,
+      title,
+      created: true,
+      confirmed: false,
+      confirmedSessionId: null,
+    });
+  }
+
   private async executeTurn(
     message: InboundMessage,
-    threadId: string,
+    threadId: string | undefined,
     prompt: string,
+    newSession?: { route: ThreadRoute; title: string },
   ): Promise<void> {
     const watchdog = new TurnWatchdog({
       idleTimeoutMs: this.options.idleTimeoutMs,
@@ -565,23 +591,45 @@ export class Orchestrator {
     });
     watchdog.start();
     let lastProgress = 0;
+    let submittedThreadId = threadId;
+    let confirmation: Promise<void> | undefined;
     let result: { status: string; text: string; stopped: "idle" | "hard" | null };
     try {
-      result = await this.options.codex.resumeAndRun({
-        threadId,
+      result = await this.options.codex.run({
+        ...(threadId ? { threadId } : {}),
         cwd: this.options.cwd,
         text: prompt,
         onActivity: () => watchdog.markActivity(),
-        onSubmitted: () => {
+        onSubmitted: (id) => {
+          submittedThreadId = id;
+          const topicKey = newSession ? this.topicFor(message, newSession.route) : undefined;
           this.options.store.updateJob(message.messageId, {
             phase: "submitted",
-            codexThreadId: threadId,
+            codexThreadId: id,
+            ...(newSession ? { title: newSession.title, createdSession: true } : {}),
+            ...(topicKey ? { topicKey } : {}),
           });
+          if (newSession) {
+            const choice = { id, title: newSession.title, created: true };
+            if (topicKey) {
+              this.bindUnconfirmedSession(topicKey, id, newSession.title);
+            }
+            this.log("router.session_created", { thread_id: id, message_id: message.messageId });
+            confirmation = this.postConfirmation(message, newSession.route, choice)
+              .catch((error: unknown) => {
+                this.log("router.confirmation_failed", {
+                  message_id: message.messageId,
+                  error: error instanceof Error ? error.message : String(error),
+                });
+              })
+              .then(() => this.react(message));
+          }
         },
         onProgress: async (line) => {
           const now = this.now().getTime();
           if (now - lastProgress < this.options.progressIntervalMs) return;
           lastProgress = now;
+          await confirmation;
           await this.options.feishu.replyInThread(
             message.messageId,
             `进度：${line}`,
@@ -591,25 +639,27 @@ export class Orchestrator {
         shouldStop: () => watchdog.poll(),
       });
     } catch (error) {
+      await confirmation;
       if (error instanceof CodexDisconnectedError) {
         await this.options.feishu.replyInThread(
           message.messageId,
           DISCONNECT_NOTICE,
           feishuUuid(`disconnect:${message.messageId}`),
         );
-        this.log("router.app_server_disconnected", {
+        this.log("router.codex_exec_disconnected", {
           message_id: message.messageId,
-          thread_id: threadId,
+          thread_id: submittedThreadId,
         });
         return;
       }
       throw error;
     }
+    await confirmation;
     if (result.stopped) {
       this.log("router.turn_timeout", {
         reason: result.stopped,
         message_id: message.messageId,
-        thread_id: threadId,
+        thread_id: submittedThreadId,
       });
       if (result.text.trim()) {
         await this.options.feishu.replyInThread(
@@ -634,7 +684,7 @@ export class Orchestrator {
     this.log("router.turn_completed", {
       status: result.status,
       message_id: message.messageId,
-      thread_id: threadId,
+      thread_id: submittedThreadId,
     });
   }
 }

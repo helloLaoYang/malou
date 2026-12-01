@@ -1,4 +1,4 @@
-import { WRITER_LOCK_SNIPPET } from "./methods.js";
+const WRITER_LOCK_SNIPPET = "already has an active writer";
 
 export class WriterLockBusyError extends Error {
   readonly threadId: string;
@@ -11,21 +11,9 @@ export class WriterLockBusyError extends Error {
 }
 
 export class CodexDisconnectedError extends Error {
-  constructor(message = "codex app-server disconnected") {
+  constructor(message = "codex exec disconnected") {
     super(message);
     this.name = "CodexDisconnectedError";
-  }
-}
-
-export class JsonRpcError extends Error {
-  readonly code: number;
-  readonly data: unknown;
-
-  constructor(code: number, message: string, data?: unknown) {
-    super(message);
-    this.name = "JsonRpcError";
-    this.code = code;
-    this.data = data;
   }
 }
 

@@ -3,8 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { earlyExitCode, shouldStartDaemon, versionText } from "./cli.js";
 import { loadConfig } from "./config.js";
-import { CodexAppServer } from "./codex/client.js";
-import { StdioJsonRpcTransport } from "./codex/transport.js";
+import { CodexExecClient } from "./codex/client.js";
 import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
@@ -42,14 +41,12 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   });
 
   const store = new StateStore(config.stateDir);
-  const transport = new StdioJsonRpcTransport({
+  const codex = new CodexExecClient({
     bin: config.codex.bin,
     codexHome: config.codex.codexHome,
-  });
-  const codex = new CodexAppServer({
-    transport,
     allowedRoot: config.codex.allowedRoot,
     ...(config.codex.model ? { model: config.codex.model } : {}),
+    log,
   });
 
   const { client, wsClient } = createLarkClients(config.feishu);
@@ -83,7 +80,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
     progressIntervalMs: config.progressIntervalMs,
     store,
     feishu: new LarkFeishuGateway(client),
-    codex,
+    codex: {
+      listSessions: async () => store.listBoundSessions(),
+      run: (input) => codex.run(input),
+    },
     classifier: new LlmSessionClassifier({
       model: config.classifier.model,
       baseUrl: config.classifier.baseUrl,
@@ -95,7 +95,6 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
         probeWriterLock({
           codexHome: config.codex.codexHome,
           threadId,
-          ourPid: codex.childPid,
         }),
     },
     github: new GithubIssueTitles({ token: config.github.token, repo: config.github.repo }),
@@ -123,13 +122,6 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
-
-  try {
-    await codex.start();
-  } catch (error) {
-    log("codex.start_failed", { error: error instanceof Error ? error.message : String(error) });
-    process.exit(1);
-  }
 
   startFeishuListener(wsClient, (data) => {
     const message = normalizeFeishuEvent(data);

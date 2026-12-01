@@ -162,6 +162,18 @@ export class StateStore {
     };
   }
 
+  listBoundSessions(): Array<{ id: string; title: string }> {
+    const rows = this.db
+      .prepare("SELECT codex_thread_id AS id, title FROM topic_bindings ORDER BY created_at DESC")
+      .all();
+    const titles = new Map<string, string>();
+    for (const row of rows) {
+      const id = String(row.id);
+      if (!titles.has(id)) titles.set(id, String(row.title));
+    }
+    return Array.from(titles, ([id, title]) => ({ id, title }));
+  }
+
   upsertBinding(binding: TopicBinding): void {
     this.db
       .prepare(

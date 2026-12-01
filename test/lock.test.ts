@@ -34,26 +34,15 @@ describe("writer lock probe", () => {
     expect(status).toBe("free");
   });
 
-  it("reports self only when the holder is our app-server", async () => {
-    const { home, file } = homeWithLock("thr_1");
-    const before = file;
+  it("reports a single holder as occupied for the next exec process", async () => {
+    const { home } = homeWithLock("thr_1");
     expect(
       await probeWriterLock({
         codexHome: home,
         threadId: "thr_1",
-        ourPid: 42,
         run: async () => ({ stdout: "42\n", code: 0 }),
       }),
-    ).toBe("self");
-    expect(
-      await probeWriterLock({
-        codexHome: home,
-        threadId: "thr_1",
-        ourPid: 42,
-        run: async () => ({ stdout: "42\n99\n", code: 0 }),
-      }),
     ).toBe("other");
-    expect(before).toBe(writerLockPath(home, "thr_1"));
   });
 
   it("reports free when the file exists but nobody holds it", async () => {

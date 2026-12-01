@@ -1,304 +1,194 @@
-import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CodexAppServer } from "../src/codex/client.js";
-import { CodexDisconnectedError, JsonRpcError } from "../src/codex/errors.js";
-import { CodexMethod } from "../src/codex/methods.js";
-import {
-  CODEX_APP_SERVER_ARGS,
-  StdioJsonRpcTransport,
-  type JsonRpcTransport,
-  type ServerRequestHandler,
-} from "../src/codex/transport.js";
-import { parseIncomingLine } from "../src/codex/protocol.js";
+import { CodexExecClient } from "../src/codex/client.js";
+import { CodexDisconnectedError, WriterLockBusyError } from "../src/codex/errors.js";
 
 const dirs: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-class FakeTransport implements JsonRpcTransport {
-  readonly requests: Array<{ method: string; params: unknown }> = [];
-  readonly childPid = 42;
-  note: ((method: string, params: unknown) => void) | undefined;
-  server: ServerRequestHandler | undefined;
-  closed: ((error: CodexDisconnectedError) => void) | undefined;
-  failResume = false;
-  completeOnStart = true;
-  disconnectAfterStart = false;
-  failTurn = false;
-
-  async request(method: string, params: unknown): Promise<unknown> {
-    this.requests.push({ method, params });
-    if (method === CodexMethod.initialize) return { userAgent: "test" };
-    if (method === CodexMethod.threadStart) return { thread: { id: "thr_1" } };
-    if (method === CodexMethod.threadNameSet) return {};
-    if (method === CodexMethod.threadList) {
-      return {
-        data: [{ id: "thr_a", name: "[飞书] [2026-11-30 16:11] [#830] 旧标题" }],
-        nextCursor: null,
-      };
-    }
-    if (method === CodexMethod.threadResume) {
-      if (this.failResume) {
-        throw new JsonRpcError(-32600, "thread thr_1 already has an active writer");
-      }
-      return { thread: { id: "thr_1" } };
-    }
-    if (method === CodexMethod.turnStart) {
-      if (this.failTurn) throw new Error("turn failed before completion");
-      if (this.disconnectAfterStart) {
-        queueMicrotask(() => this.closed?.(new CodexDisconnectedError("codex app-server exited")));
-        return { turn: { id: "turn_1", status: "inProgress" } };
-      }
-      if (this.completeOnStart) {
-        queueMicrotask(() => {
-          this.note?.("item/completed", {
-            threadId: "thr_1",
-            turnId: "turn_1",
-            item: { type: "agentMessage", id: "item_1", text: "done" },
-          });
-          this.note?.("turn/completed", {
-            threadId: "thr_1",
-            turn: { id: "turn_1", status: "completed" },
-          });
-        });
-      }
-      return { turn: { id: "turn_1", status: "inProgress" } };
-    }
-    if (method === CodexMethod.turnInterrupt) {
-      queueMicrotask(() => {
-        this.note?.("turn/completed", {
-          threadId: "thr_1",
-          turn: { id: "turn_1", status: "interrupted" },
-        });
-      });
-      return {};
-    }
-    if (method === CodexMethod.threadUnsubscribe) return { status: "unsubscribed" };
-    return {};
-  }
-
-  async notify(method: string, params: unknown): Promise<void> {
-    this.requests.push({ method, params });
-  }
-
-  onNotification(handler: (method: string, params: unknown) => void): void {
-    this.note = handler;
-  }
-
-  onServerRequest(handler: ServerRequestHandler): void {
-    this.server = handler;
-  }
-
-  onClose(handler: (error: CodexDisconnectedError) => void): void {
-    this.closed = handler;
-  }
-
-  async close(): Promise<void> {}
-}
-
-function fakeChildProcess(): unknown {
-  const stdout = new EventEmitter() as EventEmitter & { setEncoding: () => void };
-  const stderr = new EventEmitter() as EventEmitter & { setEncoding: () => void };
-  stdout.setEncoding = () => undefined;
-  stderr.setEncoding = () => undefined;
-  return {
-    pid: 7,
-    stdout,
-    stderr,
-    stdin: { write() {}, end() {} },
-    on() {
-      return this;
-    },
-    once() {
-      return this;
-    },
-    kill() {},
-    exitCode: null,
-    signalCode: null,
-    killed: false,
-  };
-}
-
 function project(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "infra-"));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "infra-")));
   dirs.push(dir);
   return dir;
 }
 
-describe("Codex app-server client", () => {
-  it("parses responses, notifications, and server requests", () => {
-    expect(parseIncomingLine('{"id":1,"result":{"ok":true}}')?.kind).toBe("response");
-    expect(parseIncomingLine('{"method":"turn/completed","params":{}}')?.kind).toBe("notification");
-    expect(
-      parseIncomingLine('{"id":2,"method":"item/commandExecution/requestApproval","params":{}}')
-        ?.kind,
-    ).toBe("request");
-  });
-
-  it("starts a thread, names it once, and runs a turn inside the allowed root with network", async () => {
-    const root = project();
-    const transport = new FakeTransport();
-    const client = new CodexAppServer({
-      transport,
-      allowedRoot: root,
-      pollMs: 1,
-      sleeper: { sleep: async () => undefined },
+function fakeCodex() {
+  const root = project();
+  const bin = path.join(root, "codex");
+  const codexHome = path.join(root, "codex-home");
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+const prompt = readFileSync(0, "utf8");
+const resume = args.indexOf("resume");
+const threadId = resume < 0 ? "new-thread" : args[resume + 2];
+const emit = (type, fields = {}) => console.log(JSON.stringify({ type, ...fields }));
+function run() {
+  if (prompt === "locked") {
+    console.error("thread already has an active writer");
+    process.exitCode = 1;
+    return;
+  }
+  if (prompt === "wait") {
+    process.on("SIGINT", () => {
+      clearInterval(keepAlive);
+      emit("item.completed", {
+        item: { type: "agent_message", id: "partial", text: "interrupted cleanly" },
+      });
     });
-    const created = await client.createSession({
+    const keepAlive = setInterval(() => {}, 1000);
+  }
+  emit("thread.started", { thread_id: threadId });
+  emit("turn.started");
+  if (prompt === "wait") return;
+  if (prompt === "failed") {
+    emit("turn.failed", { error: { message: "model request failed" } });
+    process.exitCode = 1;
+    return;
+  }
+  if (prompt === "disconnected") return;
+  emit("item.started", { item: { type: "command_execution", command: "git   status" } });
+  emit("item.completed", { item: { type: "file_change" } });
+  emit("item.completed", {
+    item: {
+      type: "agent_message",
+      id: "reply",
+      text: JSON.stringify({
+        args, prompt, cwd: process.cwd(), codexHome: process.env.CODEX_HOME,
+        hasFeishuSecret: Object.hasOwn(process.env, "FEISHU_APP_SECRET"),
+      }),
+    },
+  });
+  emit("turn.completed");
+}
+run();
+`,
+    { mode: 0o700 },
+  );
+  const client = new CodexExecClient({ bin, codexHome, allowedRoot: root, model: "test-model" });
+  return { client, root, codexHome };
+}
+
+describe("Codex exec client", () => {
+  it("uses the checked directory, sends stdin losslessly, and reads JSONL results and progress", async () => {
+    const { client, root, codexHome } = fakeCodex();
+    vi.stubEnv("FEISHU_APP_SECRET", "daemon-only-test-value");
+    const onSubmitted = vi.fn();
+    const onProgress = vi.fn();
+    const onActivity = vi.fn();
+    const text = "--help\n请核对 InfraMon\n$(git status)";
+    const result = await client.run({ cwd: root, text, onSubmitted, onProgress, onActivity });
+
+    expect(result).toMatchObject({ status: "completed", stopped: null });
+    expect(JSON.parse(result.text)).toEqual({
+      args: [
+        "exec",
+        "-C",
+        root,
+        "--sandbox",
+        "workspace-write",
+        "-c",
+        'approval_policy="never"',
+        "-c",
+        `sandbox_workspace_write.writable_roots=${JSON.stringify([root])}`,
+        "-c",
+        "sandbox_workspace_write.network_access=true",
+        "--json",
+        "--model",
+        "test-model",
+        "-",
+      ],
       cwd: root,
-      title: "[飞书] [2026-11-30 16:11] [#830] 修复 Jenkins",
+      codexHome,
+      hasFeishuSecret: false,
+      prompt: text,
     });
-    expect(created.id).toBe("thr_1");
-    const result = await client.resumeAndRun({
-      threadId: "thr_1",
-      cwd: root,
-      text: "请看 #830",
-      shouldStop: () => "continue",
-    });
-    expect(result).toMatchObject({ status: "completed", text: "done", stopped: null });
-    const methods = transport.requests.map((request) => request.method);
-    expect(methods).toEqual([
-      "initialize",
-      "initialized",
-      "thread/start",
-      "thread/name/set",
-      "thread/resume",
-      "turn/start",
-      "thread/unsubscribe",
-    ]);
-    expect(methods).not.toContain("thread/fork");
-    const start = transport.requests.find((request) => request.method === "thread/start");
-    expect(start?.params).toMatchObject({ sandbox: "workspace-write", approvalPolicy: "never" });
-    const nameCalls = transport.requests.filter((request) => request.method === "thread/name/set");
-    expect(nameCalls).toHaveLength(1);
-    const turn = transport.requests.find((request) => request.method === "turn/start");
-    expect(turn?.params).toMatchObject({
-      sandboxPolicy: { type: "workspaceWrite", networkAccess: true, writableRoots: [root] },
-    });
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith("new-thread");
+    expect(onProgress.mock.calls).toEqual([["正在执行：git status"], ["已修改文件"]]);
+    expect(onActivity).toHaveBeenCalled();
   });
 
-  it("refuses a cwd outside the allowed root before sending thread/start", async () => {
-    const root = project();
-    const outside = project();
-    const transport = new FakeTransport();
-    const client = new CodexAppServer({ transport, allowedRoot: root });
-    await expect(
-      client.createSession({ cwd: outside, title: "[飞书] [2026-11-30 16:11] 笔记" }),
-    ).rejects.toThrow(/outside the allowed root/);
-    expect(transport.requests).toEqual([]);
-  });
-
-  it("surfaces an active writer without forking, and interrupts an idle turn", async () => {
-    const root = project();
-    const transport = new FakeTransport();
-    transport.failResume = true;
-    const client = new CodexAppServer({ transport, allowedRoot: root });
-    await expect(
-      client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "继续" }),
-    ).rejects.toThrow(/already has an active writer/);
-    expect(transport.requests.map((request) => request.method)).not.toContain("thread/fork");
-
-    const running = new FakeTransport();
-    running.completeOnStart = false;
-    const second = new CodexAppServer({
-      transport: running,
-      allowedRoot: root,
-      pollMs: 1,
-      sleeper: { sleep: async () => undefined },
-    });
-    const result = await second.resumeAndRun({
-      threadId: "thr_1",
+  it("resumes the explicit session using the same confined directory", async () => {
+    const { client, root } = fakeCodex();
+    const onSubmitted = vi.fn();
+    const result = await client.run({
+      threadId: "previous-thread",
       cwd: root,
       text: "继续",
-      shouldStop: () => "idle",
+      onSubmitted,
     });
-    expect(result.stopped).toBe("idle");
-    const interrupts = running.requests.filter((request) => request.method === "turn/interrupt");
-    expect(interrupts).toEqual([
-      { method: "turn/interrupt", params: { threadId: "thr_1", turnId: "turn_1" } },
+
+    expect(JSON.parse(result.text)).toMatchObject({ cwd: root, prompt: "继续" });
+    expect(JSON.parse(result.text).args.slice(-4)).toEqual([
+      "resume",
+      "--",
+      "previous-thread",
+      "-",
     ]);
-    expect(running.requests.at(-1)?.method).toBe("thread/unsubscribe");
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith("previous-thread");
   });
 
-  it("sends sandbox networkAccess true on every turn/start", async () => {
-    const root = project();
-    const transport = new FakeTransport();
-    const client = new CodexAppServer({
-      transport,
-      allowedRoot: root,
-      pollMs: 1,
-      sleeper: { sleep: async () => undefined },
-    });
-    await client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "第一轮" });
-    await client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "第二轮" });
-    const turns = transport.requests.filter((request) => request.method === "turn/start");
-    expect(turns).toHaveLength(2);
-    for (const turn of turns) {
-      expect(turn.params).toMatchObject({
-        sandboxPolicy: { type: "workspaceWrite", networkAccess: true, writableRoots: [root] },
+  it("rejects a symlink escape before invoking exec", async () => {
+    const { client, root } = fakeCodex();
+    const link = path.join(root, "outside");
+    symlinkSync(project(), link);
+    await expect(client.run({ cwd: link, text: "不能运行" })).rejects.toThrow(
+      /outside the allowed root/,
+    );
+  });
+
+  it("surfaces a busy writer without submitting or creating a new thread", async () => {
+    const { client, root } = fakeCodex();
+    const onSubmitted = vi.fn();
+    await expect(
+      client.run({ threadId: "previous-thread", cwd: root, text: "locked", onSubmitted }),
+    ).rejects.toBeInstanceOf(WriterLockBusyError);
+    expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a failed JSONL turn and an exit without a completed turn", async () => {
+    const { client, root } = fakeCodex();
+    await expect(client.run({ cwd: root, text: "failed" })).rejects.toThrow("model request failed");
+    await expect(client.run({ cwd: root, text: "disconnected" })).rejects.toBeInstanceOf(
+      CodexDisconnectedError,
+    );
+  });
+
+  it("interrupts an idle child and returns the partial result after process exit", async () => {
+    const { client, root } = fakeCodex();
+    await expect(
+      client.run({ cwd: root, text: "wait", shouldStop: () => "idle" }),
+    ).resolves.toEqual({ status: "interrupted", stopped: "idle", text: "interrupted cleanly" });
+  });
+
+  it("stops all live children on close and rejects new turns", async () => {
+    const { client, root } = fakeCodex();
+    const onSubmitted = vi.fn();
+    const turns = [
+      client.run({ cwd: root, text: "wait", onSubmitted }),
+      client.run({ cwd: root, text: "wait", onSubmitted }),
+    ];
+    const outcomes = Promise.allSettled(turns);
+    await vi.waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(2));
+    await client.close();
+
+    for (const result of await outcomes) {
+      expect(result).toMatchObject({
+        status: "rejected",
+        reason: expect.any(CodexDisconnectedError),
       });
     }
-  });
-
-  it("spawns only codex app-server, so codex exec is impossible", () => {
-    expect([...CODEX_APP_SERVER_ARGS]).toEqual(["app-server"]);
-    const spawnImpl = vi.fn(() => fakeChildProcess());
-    new StdioJsonRpcTransport({
-      bin: "codex",
-      spawnImpl: spawnImpl as never,
-    });
-    expect(spawnImpl).toHaveBeenCalledWith("codex", ["app-server"], expect.any(Object));
-    expect(spawnImpl.mock.calls.flat()).not.toContain("exec");
-  });
-
-  it("releases our writer lock after a failed turn", async () => {
-    const root = project();
-    const transport = new FakeTransport();
-    transport.failTurn = true;
-    const client = new CodexAppServer({
-      transport,
-      allowedRoot: root,
-      pollMs: 1,
-      sleeper: { sleep: async () => undefined },
-    });
-    await expect(
-      client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "继续" }),
-    ).rejects.toThrow(/turn failed/);
-    expect(transport.requests.map((request) => request.method)).toContain("thread/unsubscribe");
-    expect(transport.requests.map((request) => request.method)).not.toContain("thread/fork");
-  });
-
-  it("releases the lock when app-server disconnects mid-turn", async () => {
-    const root = project();
-    const transport = new FakeTransport();
-    transport.disconnectAfterStart = true;
-    const client = new CodexAppServer({
-      transport,
-      allowedRoot: root,
-      pollMs: 1,
-      sleeper: { sleep: async () => undefined },
-    });
-    await expect(
-      client.resumeAndRun({ threadId: "thr_1", cwd: root, text: "继续" }),
-    ).rejects.toBeInstanceOf(CodexDisconnectedError);
-    expect(transport.requests.map((request) => request.method)).toContain("thread/unsubscribe");
-    expect(transport.requests.map((request) => request.method)).not.toContain("thread/fork");
-  });
-
-  it("declines approvals whose cwd leaves the allowed root", async () => {
-    const root = project();
-    const outside = project();
-    const transport = new FakeTransport();
-    new CodexAppServer({ transport, allowedRoot: root });
-    const inside = await transport.server?.("item/commandExecution/requestApproval", { cwd: root });
-    const rejected = await transport.server?.("item/fileChange/requestApproval", { cwd: outside });
-    expect(inside).toEqual({ decision: "accept" });
-    expect(rejected).toEqual({ decision: "decline" });
+    await expect(client.run({ cwd: root, text: "after close" })).rejects.toBeInstanceOf(
+      CodexDisconnectedError,
+    );
   });
 });

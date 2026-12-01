@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,8 +29,8 @@ describe("loadConfig", () => {
     const root = mkdtempSync(path.join(tmpdir(), "infra-"));
     dirs.push(root);
     const config = loadConfig(baseEnv(root), { binExists: () => true });
-    expect(config.codex.cwd).toBe(root);
-    expect(config.codex.allowedRoot).toBe(root);
+    expect(config.codex.cwd).toBe(realpathSync(root));
+    expect(config.codex.allowedRoot).toBe(realpathSync(root));
     expect(config.codex.idleTimeoutMs).toBe(1_800_000);
     expect(config.codex.hardTimeoutMs).toBe(14_400_000);
     expect(config.classifier.model).toBe("gpt-6-luna");
