@@ -1,0 +1,590 @@
+{
+  "id": "topic-pr-verification",
+  "title": "统计待人工验证的 PR / 合并入 ci-testing",
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "thread_id": "thread_pr_verify",
+  "root_id": "mid_pr_verify_root",
+  "era": [
+    "opencode"
+  ],
+  "issues": [],
+  "prs": [
+    1030,
+    1031,
+    958
+  ],
+  "scenario_tags": [
+    "main-group-mention-opens-topic",
+    "legacy-opencode",
+    "multi-turn-same-topic",
+    "recovery-after-unknown-prompt-outcome",
+    "casual-followup"
+  ],
+  "summary": "OpenCode 时期：UserOwner 在主群 @吗喽统计还没验证、待测试人工验收的 PR，随后在新话题里多轮细化（Chrome+CI 已过但未提测、是否已合入 ci-testing、给 UserQA 加 assignee、处理 8 个 PR 的 CI、合并 PR #958、「同意」、以及「你在上班么」）。新建标题为旧格式「2026/10/27 18:12 统计待人工验证的 PR」。中途有一次 recovery（Prompt outcome unknown; do not resubmit）。",
+  "historical_behavior": [
+    "主群提及后围绕该根消息形成话题并多轮续聊同一 OpenCode 会话。",
+    "使用旧标题格式（日期 + 摘要，无 [飞书] 前缀、无 issue 号段）。",
+    "发送过会话确认类文本（OpenCode 时期）。"
+  ],
+  "expected_behavior_new_rules": [
+    "主群 @ 则新开话题，之后只在话题里回复。",
+    "新会话标题：「[飞书] [2026-10-27 18:12] 统计待人工验证的 PR」（无 issue 则省略 [#issue] 段）。",
+    "后续多轮（含「同意」、闲聊式「你在上班么」）续同一会话，只点 Get。",
+    "这些夹具来自 OpenCode 时代，新工程应只用 Codex app-server，不要调用 OpenCode。"
+  ],
+  "gaps": [],
+  "message_text_included": true,
+  "sessions": [
+    {
+      "id": "sess_opencode_pr_verify",
+      "kind": "opencode",
+      "title": null,
+      "title_history": [],
+      "updated_at": null,
+      "in_session_index": false
+    }
+  ],
+  "jobs": [
+    {
+      "source": "opencode",
+      "message_id": "mid_pr_verify_root",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/27 18:12 统计待人工验证的 PR",
+      "route_reason": "当前消息要求统计尚未验证、待人工测试的 PR，未提供候选会话或匹配历史，需新建会话。",
+      "received_at": {
+        "iso": "2026-10-27T18:12:19+08:00",
+        "label": "2026-10-27 18:12:19 Asia/Shanghai",
+        "epoch_ms": 1793095939763
+      },
+      "updated_at": {
+        "iso": "2026-10-27T18:39:12+08:00",
+        "label": "2026-10-27 18:39:12 Asia/Shanghai",
+        "epoch_ms": 1793097552947
+      },
+      "event": {
+        "content": "@冯杨的吗喽 查看一下还有多少pr没有验证，待测试人工验证",
+        "create_time": {
+          "iso": "2026-10-27T18:12:18+08:00",
+          "label": "2026-10-27 18:12:18 Asia/Shanghai",
+          "epoch_ms": 1793095938642
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": null,
+        "root_id": null,
+        "thread_id": null,
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_073",
+      "error": null,
+      "recovery": {
+        "at": 1793096595641,
+        "previousError": "Prompt outcome unknown; do not resubmit",
+        "previousReplyID": "mid_074",
+        "previousResult": "本次处理遇到阻塞，尚未确认完成。请在 OpenCode 查看对应会话或插件状态后继续。\n错误：Prompt outcome unknown; do not resubmit"
+      },
+      "result": "按“已成功部署 Test、已交接测试、尚无人工验收回执”的口径，**目前确认 5 个 PR 待UserQA人工验证**：\n\n| PR | 待验收内容 |\n|---|---|\n| [#1030](https://github.com/mimironhz/infra-mon/pull/1030) | #802 维修工单超 SLA 标红 |\n| [#1031](https://github.com/mimironhz/infra-mon/pull/1031) | #835 类别测点名称只读、保留扩展数量 |\n| [#1025](https://github.com/mimironhz/infra-mon/pull/1025) | #844 岗位资质“复审否”保存回显 |\n| [#1026](https://github.com/mimironhz/infra-mon/pull/1026) | #843 资产类型删除 |\n| [#1016](https://github.com/mimironhz/infra-mon/pull/1016) | #874 编辑封网原因后保留公告弹窗设置 |\n\n这 5 项均有 Test 构建 **#1734 成功部署**及交接记录，未见人工验收结论。\n\n全库另有未关闭 PR，共 **91 个（含 38 个草稿）**，不能全部算待人工测试；旧部署失效、依赖或验证阻塞项未混入上述数量。\n\n**实现、验证、部署、人工验收是四个独立状态。** 本次仅查询，未合并、关单或触发部署。",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_075",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/27 18:26 统计UserOwner已验证但尚未提测的 PR",
+      "route_reason": "引用消息与现有会话的待人工验证 PR 统计一致；当前进一步限定为UserOwner的、已通过 Chrome 和 CI 验证但尚未提测的 PR，属于同一统计任务的口径细化。",
+      "received_at": {
+        "iso": "2026-10-27T18:26:14+08:00",
+        "label": "2026-10-27 18:26:14 Asia/Shanghai",
+        "epoch_ms": 1793096774534
+      },
+      "updated_at": {
+        "iso": "2026-10-27T18:39:18+08:00",
+        "label": "2026-10-27 18:39:18 Asia/Shanghai",
+        "epoch_ms": 1793097558220
+      },
+      "event": {
+        "content": "@冯杨的吗喽 查看我所有的pr ，列举出pr中，已经通过chrome验证以及ci验证的，没有提交给测试人工验收的",
+        "create_time": {
+          "iso": "2026-10-27T18:26:13+08:00",
+          "label": "2026-10-27 18:26:13 Asia/Shanghai",
+          "epoch_ms": 1793096773706
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_pr_verify_root",
+        "root_id": "mid_pr_verify_root",
+        "thread_id": "thread_pr_verify",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_076",
+      "error": null,
+      "recovery": null,
+      "result": "已核对你（`gh_owner`）当前 **33 个未关闭 PR**。按“Chrome 实测通过＋当前版本 CI 已核验成功＋未查到人工提测记录”，**确认 3 个**：\n\n| PR | 内容 | CI | 尚未提测说明 |\n|---|---|---|---|\n| [#958](https://github.com/mimironhz/infra-mon/pull/958) | 无房间工单项二维码 | 构建 #1030 通过 | 未查到测试部署及人工交接记录 |\n| [#1020](https://github.com/mimironhz/infra-mon/pull/1020) | 机柜规格缺标称电力提示 | 构建 #1111 通过 | 前端防护场景通过，后端 #918 仍待处理 |\n| [#1028](https://github.com/mimironhz/infra-mon/pull/1028) | 禁止选择禁用协作子类型 | 构建 #1119 通过 | 选择 UI 场景通过，后端 #920 仍待处理 |\n\n**另有 8 个候选**：Chrome 限定场景已通过、GitHub CI 显示绿灯，但现有记录仍缺最新版本的 Jenkins checkout／成功终态核验，暂不混算为上述“双通过”：\n\n- [#1009](https://github.com/mimironhz/infra-mon/pull/1009)%EF%BC%9A%E6%9C%BA%E6%9F%9C%E4%B8%8A%E4%B8%8B%E7%94%B5%E6%97%B6%E9%97%B4%E6%A0%A1%E9%AA%8C\n- [#1012](https://github.com/mimironhz/infra-mon/pull/1012)%EF%BC%9A%E7%BB%B4%E6%8A%A4%E5%AE%8C%E6%88%90%E8%AF%B4%E6%98%8E%E9%95%BF%E5%BA%A6\n- [#1018](https://github.com/mimironhz/infra-mon/pull/1018)%EF%BC%9A%E4%BA%BA%E5%91%98%E8%AF%95%E7%94%A8%E7%8A%B6%E6%80%81%E5%9B%9E%E6%98%BE\n- [#1019](https://github.com/mimironhz/infra-mon/pull/1019)%EF%BC%9A%E6%88%BF%E9%97%B4%E5%88%AB%E5%90%8D%E9%95%BF%E5%BA%A6\n- [#1021](https://github.com/mimironhz/infra-mon/pull/1021)%EF%BC%9A%E8%AE%BE%E5%A4%87%E5%A4%87%E6%B3%A8%E9%95%BF%E5%BA%A6\n- [#1022](https://github.com/mimironhz/infra-mon/pull/1022)%EF%BC%9A%E7%AB%99%E5%86%85%E4%BF%A1%E6%90%9C%E7%B4%A2%E5%88%86%E9%A1%B5\n- [#1023](https://github.com/mimironhz/infra-mon/pull/1023)%EF%BC%9A%E7%AB%99%E5%86%85%E4%BF%A1%E5%88%B7%E6%96%B0%E5%9B%9E%E5%A1%AB\n- [#1024](https://github.com/mimironhz/infra-mon/pull/1024)%EF%BC%9A%E7%AB%99%E5%86%85%E4%BF%A1%E6%90%9C%E7%B4%A2%E6%8F%90%E7%A4%BA\n\n[#968](https://github.com/mimironhz/infra-mon/pull/968) 的 CI 已过，但 Chrome 仍发现类型列缺失，属于部分通过，未计入。上一轮已提测的 5 个也已排除。\n\n本次仅盘点，未发起提测或部署。**实现、验证、部署、人工验收分别记录，不能互相替代。**",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_075",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看我所有的pr ，列举出pr中，已经通过chrome验证以及ci验证的，没有提交给测试人工验收的",
+          "create_time": null,
+          "parent_id": "mid_pr_verify_root",
+          "root_id": "mid_pr_verify_root",
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_077",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/27 18:59 核对待验收PR合入情况并指派人工测试",
+      "route_reason": "当前回复明确承接该会话盘点的3条确认项与8条候选PR，继续核对ci-testing合入情况并安排关联Issue人工验收。",
+      "received_at": {
+        "iso": "2026-10-27T18:59:13+08:00",
+        "label": "2026-10-27 18:59:13 Asia/Shanghai",
+        "epoch_ms": 1793098753213
+      },
+      "updated_at": {
+        "iso": "2026-10-27T19:09:38+08:00",
+        "label": "2026-10-27 19:09:38 Asia/Shanghai",
+        "epoch_ms": 1793099378208
+      },
+      "event": {
+        "content": "@冯杨的吗喽 核对确认的3条和候选的8条，是否已经合并入 ci-testing 分支，如果已经合并则为issues添加assignees: gh_qa，并 @UserQA 进行人工测试验收",
+        "create_time": {
+          "iso": "2026-10-27T18:59:12+08:00",
+          "label": "2026-10-27 18:59:12 Asia/Shanghai",
+          "epoch_ms": 1793098752279
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_pr_verify_root",
+        "root_id": "mid_pr_verify_root",
+        "thread_id": "thread_pr_verify",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_078",
+      "error": null,
+      "recovery": null,
+      "result": "**11 项已核对：10 个已合入 `ci-testing`，1 个尚未合入。**\n\n- **已合入**：PR #1020、#1028，以及 8 个候选 #1009、#1012、#1018、#1019、#1021、#1022、#1023、#1024；均被 [Test 构建 #1739 成功部署](http://jenkins.mimiron.cn:8080/job/ci_testing-infra-mon/1739/)覆盖。\n- **指派与通知完成**：这 10 个关联 Issue 原已有 `gh_qa`，保留全部指派、未重复添加。已逐项回写提测证据，并在[群内交接消息](https://applink.feishu.cn/client/chat/open?openChatId=chat_devtest&position=5698)真实 @UserQA，发送和提及均已读回确认。\n- **未合入**：[#958](https://github.com/mimironhz/infra-mon/pull/958)／[Issue #766](https://github.com/mimironhz/issues/issues/766)，本次未为其提测。\n\n其中 4 项涉及未确认完成的后端边界，已明确仅交**前端专项测试**；8 个候选的独立 PR CI 核验也未冒充补齐。\n\n**实现、验证、部署、人工验收分别记录；目前是已提测，尚待人工结论。** 本次未合并 PR、关单或触发新部署。",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_077",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 核对确认的3条和候选的8条，是否已经合并入 ci-testing 分支，如果已经合并则为issues添加assignees: gh_qa，并 @_user_2 进行人工测试验收",
+          "create_time": null,
+          "parent_id": "mid_pr_verify_root",
+          "root_id": "mid_pr_verify_root",
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_079",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/27 19:12 核验待测 PR CI 并推进 PR 958 测试部署",
+      "route_reason": "引用的待人工验证 PR 统计与该会话一致，当前继续核验其中 8 个 PR 的 CI，并处理历史中尚未合入的 PR #958 的测试部署与人工验证交接。",
+      "received_at": {
+        "iso": "2026-10-27T19:12:33+08:00",
+        "label": "2026-10-27 19:12:33 Asia/Shanghai",
+        "epoch_ms": 1793099553384
+      },
+      "updated_at": {
+        "iso": "2026-10-27T19:18:15+08:00",
+        "label": "2026-10-27 19:18:15 Asia/Shanghai",
+        "epoch_ms": 1793099895897
+      },
+      "event": {
+        "content": "@冯杨的吗喽  \n\n1. 查看这8个pr ci核验状态，如果是编译则进行报告，如果是其他错误，则进行重试\n2. pr #958 尝试合并入ci-testing 并触发 jenkins 部署测试环境，如果成功则通知UserQA进行人工验证",
+        "create_time": {
+          "iso": "2026-10-27T19:12:32+08:00",
+          "label": "2026-10-27 19:12:32 Asia/Shanghai",
+          "epoch_ms": 1793099552598
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_pr_verify_root",
+        "root_id": "mid_pr_verify_root",
+        "thread_id": "thread_pr_verify",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_080",
+      "error": null,
+      "recovery": null,
+      "result": "**8 个 PR 的 CI 均已核验通过**：实际 checkout 匹配当前提交，Jenkins 终态均为 `SUCCESS`。没有编译或其他构建失败，因此无需重试；证据已回写并读回。\n\n| PR | 成功构建 |\n|---|---|\n| [#1009](https://github.com/mimironhz/infra-mon/pull/1009) | #1120 |\n| [#1012](https://github.com/mimironhz/infra-mon/pull/1012) | #1106 |\n| [#1018](https://github.com/mimironhz/infra-mon/pull/1018) | #1109 |\n| [#1019](https://github.com/mimironhz/infra-mon/pull/1019) | #1110 |\n| [#1021](https://github.com/mimironhz/infra-mon/pull/1021) | #1112 |\n| [#1022](https://github.com/mimironhz/infra-mon/pull/1022) | #1113 |\n| [#1023](https://github.com/mimironhz/infra-mon/pull/1023) | #1114 |\n| [#1024](https://github.com/mimironhz/infra-mon/pull/1024) | #1115 |\n\n**#958 暂停在集成预检**：`ci-testing/SKILL.md` 要求发现本地 `ci-testing` 分支时停止，当前确有该分支。未擅自修改分支、触发部署或通知测试，详见[阻塞记录](https://github.com/mimironhz/infra-mon/pull/958#issuecomment-6440563318)。\n\n实现、验证、部署、人工验收仍是独立状态。\n\n**是否授权仅将本地 `ci-testing` 保留改名为 `preserved/ci-testing-before-opencode-20261027`（保留全部提交、不改远端），然后继续 #958 集成和测试部署，成功后通知UserQA？**",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_079",
+          "type": "post",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "at @_user_1 冯杨的吗喽 1. 查看这8个pr ci核验状态，如果是编译则进行报告，如果是其他错误，则进行重试 2. pr #958 尝试合并入ci-testing 并触发 jenkins 部署测试环境，如果成功则通知UserQA进行人工验证",
+          "create_time": null,
+          "parent_id": "mid_pr_verify_root",
+          "root_id": "mid_pr_verify_root",
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_081",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/10/27 19:19 待人工验证 PR 统计与测试部署确认",
+      "route_reason": "引用消息是统计待人工验证 PR，当前“同意”延续该会话最近提出的本地分支保留改名及继续测试部署确认。",
+      "received_at": {
+        "iso": "2026-10-27T19:18:44+08:00",
+        "label": "2026-10-27 19:18:44 Asia/Shanghai",
+        "epoch_ms": 1793099924798
+      },
+      "updated_at": {
+        "iso": "2026-10-27T19:50:46+08:00",
+        "label": "2026-10-27 19:50:46 Asia/Shanghai",
+        "epoch_ms": 1793101846988
+      },
+      "event": {
+        "content": "@冯杨的吗喽 同意",
+        "create_time": {
+          "iso": "2026-10-27T19:18:43+08:00",
+          "label": "2026-10-27 19:18:43 Asia/Shanghai",
+          "epoch_ms": 1793099923988
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_pr_verify_root",
+        "root_id": "mid_pr_verify_root",
+        "thread_id": "thread_pr_verify",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_082",
+      "error": null,
+      "recovery": null,
+      "result": "**#958 测试交付已完成：**\n\n- 本地 `ci-testing` 已保留改名，全部提交保留。\n- [PR #958](https://github.com/mimironhz/infra-mon/pull/958) 的修复提交已集成到远端 `ci-testing`。\n- [Jenkins Test #1740](http://jenkins.mimiron.cn:8080/job/ci_testing-infra-mon/1740/) **SUCCESS**，实际部署及健康检查 302 均已核实；仅触发一次。\n- [Issue #766](https://github.com/mimironhz/issues/issues/766) 已添加 `gh_qa`，并已[群内真实提及UserQA](https://applink.feishu.cn/client/chat/open?openChatId=chat_devtest&position=5699)，通知读回确认。\n\n队列 URL 格式校验异常已留档，未重复触发；部署结果有独立证据。\n\n**实现、验证、部署、人工验收分别记录：目前已部署、已提测，人工验收待反馈。** 未合并 PR/dev、关闭 Issue 或操作生产。",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_081",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 同意",
+          "create_time": null,
+          "parent_id": "mid_pr_verify_root",
+          "root_id": "mid_pr_verify_root",
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_083",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": null,
+      "route_reason": "当前催问回复于统计待测试、待人工验证 PR 的原消息，与候选会话的统计任务及提测验收历史一致。",
+      "received_at": {
+        "iso": "2026-10-28T13:02:44+08:00",
+        "label": "2026-10-28 13:02:44 Asia/Shanghai",
+        "epoch_ms": 1793163764204
+      },
+      "updated_at": {
+        "iso": "2026-10-28T13:04:14+08:00",
+        "label": "2026-10-28 13:04:14 Asia/Shanghai",
+        "epoch_ms": 1793163854057
+      },
+      "event": {
+        "content": "@@冯杨的吗喽  你在上班么",
+        "create_time": {
+          "iso": "2026-10-28T13:02:43+08:00",
+          "label": "2026-10-28 13:02:43 Asia/Shanghai",
+          "epoch_ms": 1793163763324
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_pr_verify_root",
+        "root_id": "mid_pr_verify_root",
+        "thread_id": "thread_pr_verify",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_084",
+      "error": null,
+      "recovery": null,
+      "result": "在的，可以继续跟进。\n\n上次已完成 #958 测试部署并通知UserQA，尚未收到明确的人工验收反馈。**实现、验证、部署、人工验收会分开记录**，不会把提测当作验收通过。",
+      "messages": [
+        {
+          "message_id": "mid_pr_verify_root",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_083",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@@_user_1  你在上班么",
+          "create_time": null,
+          "parent_id": "mid_pr_verify_root",
+          "root_id": "mid_pr_verify_root",
+          "thread_id": null
+        }
+      ]
+    }
+  ],
+  "timeline": [],
+  "messages": [
+    {
+      "message_id": "mid_pr_verify_root",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 查看一下还有多少pr没有验证，待测试人工验证",
+      "create_time": null,
+      "parent_id": null,
+      "root_id": null,
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_075",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 查看我所有的pr ，列举出pr中，已经通过chrome验证以及ci验证的，没有提交给测试人工验收的",
+      "create_time": null,
+      "parent_id": "mid_pr_verify_root",
+      "root_id": "mid_pr_verify_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_077",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 核对确认的3条和候选的8条，是否已经合并入 ci-testing 分支，如果已经合并则为issues添加assignees: gh_qa，并 @_user_2 进行人工测试验收",
+      "create_time": null,
+      "parent_id": "mid_pr_verify_root",
+      "root_id": "mid_pr_verify_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_079",
+      "type": "post",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "at @_user_1 冯杨的吗喽 1. 查看这8个pr ci核验状态，如果是编译则进行报告，如果是其他错误，则进行重试 2. pr #958 尝试合并入ci-testing 并触发 jenkins 部署测试环境，如果成功则通知UserQA进行人工验证",
+      "create_time": null,
+      "parent_id": "mid_pr_verify_root",
+      "root_id": "mid_pr_verify_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_081",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 同意",
+      "create_time": null,
+      "parent_id": "mid_pr_verify_root",
+      "root_id": "mid_pr_verify_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_083",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@@_user_1  你在上班么",
+      "create_time": null,
+      "parent_id": "mid_pr_verify_root",
+      "root_id": "mid_pr_verify_root",
+      "thread_id": null
+    }
+  ],
+  "topic_links": [
+    {
+      "message_id": "mid_pr_verify_root",
+      "thread_id": null,
+      "root_id": null,
+      "reply_to": null,
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_075",
+      "thread_id": "thread_pr_verify",
+      "root_id": "mid_pr_verify_root",
+      "reply_to": "mid_pr_verify_root",
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_077",
+      "thread_id": "thread_pr_verify",
+      "root_id": "mid_pr_verify_root",
+      "reply_to": "mid_pr_verify_root",
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_079",
+      "thread_id": "thread_pr_verify",
+      "root_id": "mid_pr_verify_root",
+      "reply_to": "mid_pr_verify_root",
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_081",
+      "thread_id": "thread_pr_verify",
+      "root_id": "mid_pr_verify_root",
+      "reply_to": "mid_pr_verify_root",
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_083",
+      "thread_id": "thread_pr_verify",
+      "root_id": "mid_pr_verify_root",
+      "reply_to": "mid_pr_verify_root",
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    }
+  ],
+  "stats": {
+    "jobs": 6,
+    "timeline_events": 0,
+    "messages": 6,
+    "sessions": 1
+  }
+}

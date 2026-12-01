@@ -1,0 +1,572 @@
+{
+  "id": "topic-1087-bug",
+  "title": "#1087 测试与根因 / 会话关联错误后新建",
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "thread_id": "thread_1087",
+  "root_id": "mid_1087_root",
+  "era": [
+    "opencode"
+  ],
+  "issues": [
+    1087
+  ],
+  "prs": [],
+  "scenario_tags": [
+    "in-thread-mention",
+    "legacy-opencode",
+    "wrong-session-user-asks-new-session",
+    "explicit-new-session-request"
+  ],
+  "summary": "OpenCode 时期：UserOwner 在话题里请吗喽测 Issue #1087 并分析根因；随后表示「会话关联的有问题，新建一个会话进行处理」，并给出主需求 issue 链接。这是用户明确要求因绑错会话而新开会话的夹具。",
+  "historical_behavior": [
+    "第一轮按话题绑定处理；用户指出关联错误后要求新建会话。"
+  ],
+  "expected_behavior_new_rules": [
+    "默认续用本话题已绑定会话。",
+    "当用户明确说「会话关联有问题，请新建会话」时，应创建新会话（不要强行 resume 错误会话），标题「[飞书] [时间] [#1087] 摘要」，并仍在同一飞书话题里回复。",
+    "不要在主群发消息。"
+  ],
+  "gaps": [
+    "发出根消息的 UserE 没有记到显示名，夹具里只用 user_e。"
+  ],
+  "message_text_included": true,
+  "sessions": [
+    {
+      "id": "sess_opencode_1087",
+      "kind": "opencode",
+      "title": null,
+      "title_history": [],
+      "updated_at": null,
+      "in_session_index": false
+    }
+  ],
+  "jobs": [
+    {
+      "source": "opencode",
+      "message_id": "mid_097",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_1087",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": "2026/11/09 18:44 [#1087] 测试分析值班管理token到期登录错误",
+      "route_reason": "Context is not an identified Issue or pull request, or no existing session matches it",
+      "received_at": {
+        "iso": "2026-11-09T18:43:56+08:00",
+        "label": "2026-11-09 18:43:56 Asia/Shanghai",
+        "epoch_ms": 1794221036884
+      },
+      "updated_at": {
+        "iso": "2026-11-09T18:59:44+08:00",
+        "label": "2026-11-09 18:59:44 Asia/Shanghai",
+        "epoch_ms": 1794221984168
+      },
+      "event": {
+        "content": "@冯杨的吗喽 https://github.com/mimironhz/issues/issues/1087 进行测试，分析bug的根因",
+        "create_time": {
+          "iso": "2026-11-09T18:43:55+08:00",
+          "label": "2026-11-09 18:43:55 Asia/Shanghai",
+          "epoch_ms": 1794221035954
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_1087_root",
+        "root_id": "mid_1087_root",
+        "thread_id": "thread_1087",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_098",
+      "error": "No final reply; inspect session for pending approvals or failure",
+      "recovery": null,
+      "result": "本次处理遇到阻塞，尚未确认完成。请在 OpenCode 查看对应会话或插件状态后继续。\n错误：No final reply; inspect session for pending approvals or failure",
+      "messages": [
+        {
+          "message_id": "mid_1087_root",
+          "type": "post",
+          "sender_id": "user_e",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "at @_user_1 Groot 提个BUG指派给 at @_user_2 UserB 值班管理模块，token到期后转登陆页面地址错误 img img_v3_0216t_a495283c-9024-4513-b8a9-9892832bbf2g",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_097",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 https://github.com/mimironhz/issues/issues/1087 进行测试，分析bug的根因",
+          "create_time": null,
+          "parent_id": "mid_1087_root",
+          "root_id": "mid_1087_root",
+          "thread_id": null
+        }
+      ]
+    },
+    {
+      "source": "opencode",
+      "message_id": "mid_099",
+      "stage": "sent",
+      "session": {
+        "id": "sess_opencode_1087",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": null,
+      "route_reason": "Continuing the single OpenCode session already bound to this Feishu topic",
+      "received_at": {
+        "iso": "2026-11-09T18:46:01+08:00",
+        "label": "2026-11-09 18:46:01 Asia/Shanghai",
+        "epoch_ms": 1794221161513
+      },
+      "updated_at": {
+        "iso": "2026-11-09T19:01:41+08:00",
+        "label": "2026-11-09 19:01:41 Asia/Shanghai",
+        "epoch_ms": 1794222101133
+      },
+      "event": {
+        "content": "@冯杨的吗喽 会话关联的有问题，新建一个会话进行处理 分支 主需求issues： https://github.com/mimironhz/issues/issues/967",
+        "create_time": {
+          "iso": "2026-11-09T18:46:00+08:00",
+          "label": "2026-11-09 18:46:00 Asia/Shanghai",
+          "epoch_ms": 1794221160587
+        },
+        "sender_id": "user_owner",
+        "sender_name": "UserOwner",
+        "reply_to": "mid_1087_root",
+        "root_id": "mid_1087_root",
+        "thread_id": "thread_1087",
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": "mid_100",
+      "error": null,
+      "recovery": null,
+      "result": "**这个会话确实绑错了，我没有在这里继续处理 Issue #967 的分支。**\n\n当前飞书话题的根消息是值班管理的登录跳转，指派给UserB。本会话的工作区仍停在 `opencode/lark-a5a6ab193a42c751be82`，基线是 `origin/dev` 的 `d132b0bc9`，没有切到门禁卡分支，也没有改代码。\n\n在这条回复链里新建的消息还会回到本会话，我无法从这里拆出一个新的路由会话。请新发一条 @ 机器人的消息，不要回复当前值班话题，正文写上主需求 [Issue #967](https://github.com/mimironhz/issues/issues/967)。\n\n新会话应使用的上下文：\n\n- 主需求：[Issue #967](https://github.com/mimironhz/issues/issues/967)，搭建门禁卡管理模块，仍是 OPEN。\n- 分支：`codex/issue-967-access-card`，对应 [PR #1092](https://github.com/mimironhz/infra-mon/pull/1092)，head `7dbc94a6`，仍是 OPEN。\n- 附件不回显的源码结论已记在 [Issue #1087 评论](https://github.com/mimironhz/issues/issues/1087#issuecomment-6738356842)。那只是分析，不是实机复测。\n\n这次没有实现、没有验证、没有部署，也没有人工验收。",
+      "messages": [
+        {
+          "message_id": "mid_1087_root",
+          "type": "post",
+          "sender_id": "user_e",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "at @_user_1 Groot 提个BUG指派给 at @_user_2 UserB 值班管理模块，token到期后转登陆页面地址错误 img img_v3_0216t_a495283c-9024-4513-b8a9-9892832bbf2g",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        },
+        {
+          "message_id": "mid_099",
+          "type": "text",
+          "sender_id": "user_owner",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 会话关联的有问题，新建一个会话进行处理 分支 主需求issues： https://github.com/mimironhz/issues/issues/967",
+          "create_time": null,
+          "parent_id": "mid_1087_root",
+          "root_id": "mid_1087_root",
+          "thread_id": null
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "at": {
+        "iso": "2026-11-17T12:07:17+08:00",
+        "label": "2026-11-17 12:07:17 Asia/Shanghai",
+        "epoch_ms": 1794888437577
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_107",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 145,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-17T12:07:17+08:00",
+        "label": "2026-11-17 12:07:17 Asia/Shanghai",
+        "epoch_ms": 1794888437579
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_107",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 145,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T11:20:29+08:00",
+        "label": "2026-11-18 11:20:29 Asia/Shanghai",
+        "epoch_ms": 1794972029413
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_108",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 176,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T11:20:29+08:00",
+        "label": "2026-11-18 11:20:29 Asia/Shanghai",
+        "epoch_ms": 1794972029419
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_108",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 176,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T16:24:05+08:00",
+        "label": "2026-11-18 16:24:05 Asia/Shanghai",
+        "epoch_ms": 1794990245086
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_109",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 198,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T16:24:05+08:00",
+        "label": "2026-11-18 16:24:05 Asia/Shanghai",
+        "epoch_ms": 1794990245090
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_109",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 198,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T16:25:47+08:00",
+        "label": "2026-11-18 16:25:47 Asia/Shanghai",
+        "epoch_ms": 1794990347053
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_110",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 54,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T16:25:47+08:00",
+        "label": "2026-11-18 16:25:47 Asia/Shanghai",
+        "epoch_ms": 1794990347054
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_110",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_owner",
+      "chat_id": "chat_devtest",
+      "content_length": 54,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T17:05:10+08:00",
+        "label": "2026-11-18 17:05:10 Asia/Shanghai",
+        "epoch_ms": 1794992710388
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_111",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 289,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T17:05:10+08:00",
+        "label": "2026-11-18 17:05:10 Asia/Shanghai",
+        "epoch_ms": 1794992710395
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_111",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 289,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T17:22:36+08:00",
+        "label": "2026-11-18 17:22:36 Asia/Shanghai",
+        "epoch_ms": 1794993756154
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_112",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 181,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-18T17:22:36+08:00",
+        "label": "2026-11-18 17:22:36 Asia/Shanghai",
+        "epoch_ms": 1794993756156
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_112",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 181,
+      "mention_ids": [
+        "bot_groot"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T16:02:28+08:00",
+        "label": "2026-11-20 16:02:28 Asia/Shanghai",
+        "epoch_ms": 1795161748615
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_113",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 135,
+      "mention_ids": [
+        "bot_groot",
+        "user_owner"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T16:02:28+08:00",
+        "label": "2026-11-20 16:02:28 Asia/Shanghai",
+        "epoch_ms": 1795161748626
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_113",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_e",
+      "chat_id": "chat_devtest",
+      "content_length": 135,
+      "mention_ids": [
+        "bot_groot",
+        "user_owner"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T16:04:04+08:00",
+        "label": "2026-11-20 16:04:04 Asia/Shanghai",
+        "epoch_ms": 1795161844617
+      },
+      "code": "listener.event_received",
+      "message_id": "mid_114",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_b",
+      "chat_id": "chat_devtest",
+      "content_length": 61,
+      "mention_ids": [
+        "user_e"
+      ],
+      "has_thread": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T16:04:04+08:00",
+        "label": "2026-11-20 16:04:04 Asia/Shanghai",
+        "epoch_ms": 1795161844639
+      },
+      "code": "listener.event_filtered",
+      "message_id": "mid_114",
+      "reason": "bot is not mentioned",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "sender_id": "user_b",
+      "chat_id": "chat_devtest",
+      "content_length": 61,
+      "mention_ids": [
+        "user_e"
+      ],
+      "has_thread": true
+    }
+  ],
+  "messages": [
+    {
+      "message_id": "mid_1087_root",
+      "type": "post",
+      "sender_id": "user_e",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "at @_user_1 Groot 提个BUG指派给 at @_user_2 UserB 值班管理模块，token到期后转登陆页面地址错误 img img_v3_0216t_a495283c-9024-4513-b8a9-9892832bbf2g",
+      "create_time": null,
+      "parent_id": null,
+      "root_id": null,
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_097",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 https://github.com/mimironhz/issues/issues/1087 进行测试，分析bug的根因",
+      "create_time": null,
+      "parent_id": "mid_1087_root",
+      "root_id": "mid_1087_root",
+      "thread_id": null
+    },
+    {
+      "message_id": "mid_099",
+      "type": "text",
+      "sender_id": "user_owner",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 会话关联的有问题，新建一个会话进行处理 分支 主需求issues： https://github.com/mimironhz/issues/issues/967",
+      "create_time": null,
+      "parent_id": "mid_1087_root",
+      "root_id": "mid_1087_root",
+      "thread_id": null
+    }
+  ],
+  "topic_links": [
+    {
+      "message_id": "mid_097",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "session_id": "sess_opencode_1087",
+      "source": "plugin-state"
+    },
+    {
+      "message_id": "mid_099",
+      "thread_id": "thread_1087",
+      "root_id": "mid_1087_root",
+      "reply_to": "mid_1087_root",
+      "session_id": "sess_opencode_1087",
+      "source": "plugin-state"
+    }
+  ],
+  "stats": {
+    "jobs": 2,
+    "timeline_events": 16,
+    "messages": 3,
+    "sessions": 1
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "scenario-writer-lock",
+  "title": "桌面 Codex 占用写锁",
+  "scenario_tags": [
+    "writer-lock-conflict",
+    "single-lock-notice"
+  ],
+  "related_topic": "topic-830-personnel",
+  "session_id": "sess_codex_830_final",
+  "message_id": "mid_830_publish",
+  "events": [
+    {
+      "at": {
+        "iso": "2026-11-16T10:51:59+08:00",
+        "label": "2026-11-16 10:51:59 Asia/Shanghai",
+        "epoch_ms": 1794797519318
+      },
+      "code": "message.blocked",
+      "message_id": "mid_830_publish",
+      "error": "Codex 执行失败：app-server error: {\"code\":-32600,\"message\":\"thread sess_codex_830_final already has an active writer\"}",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-16T10:53:08+08:00",
+        "label": "2026-11-16 10:53:08 Asia/Shanghai",
+        "epoch_ms": 1794797588375
+      },
+      "code": "message.blocked",
+      "message_id": "mid_830_publish",
+      "error": "Codex 执行失败：app-server error: {\"code\":-32600,\"message\":\"thread sess_codex_830_final already has an active writer\"}",
+      "has_thread": false
+    }
+  ],
+  "historical_behavior": [
+    "检测到 app-server error: thread already has an active writer 后，在话题里发送了「无法继续处理该请求：… already has an active writer」。"
+  ],
+  "expected_behavior_new_rules": [
+    "发现写锁被桌面 Codex 占用时，在该话题只发送一次提示，然后等待锁释放，再在同一会话继续。",
+    "不要另开新会话，不要分叉，不要结束或抢夺桌面会话的编辑权，不要为了重试而反复刷提示。"
+  ]
+}

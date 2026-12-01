@@ -1,0 +1,56 @@
+{
+  "id": "scenario-session-title-format",
+  "title": "Codex 会话标题格式与改名规则",
+  "scenario_tags": [
+    "title-format",
+    "rename-on-continue-historical",
+    "issue-number-in-title"
+  ],
+  "examples_historical": [
+    {
+      "topic": "topic-1154-device-detail",
+      "created_as": "飞书提及 2026/11/16 15:09:08",
+      "later_renamed_to": "[飞书] [2026-11-16 15:09] [#1154] [需求][P4][114] 设备名称点击可以跳转到设备详情页",
+      "intermediate": [
+        "[飞书] https://github.com/mimironhz/issues/issu…",
+        "[飞书] 继续处理"
+      ],
+      "expected_create": "[飞书] [2026-11-16 15:09] [#1154] 设备名称点击可以跳转到设备详情页",
+      "expected_on_continue": "保持创建时的标题，不因「继续处理」改名"
+    },
+    {
+      "topic": "topic-1166-datepicker",
+      "created_as": "[飞书] [2026-11-17 11:18] [#1166] [Bug][恒山] 设备档案时间选择器：选好日期点确认后回退为上次选择的日期",
+      "expected_create": "[飞书] [2026-11-17 11:18] [#1166] 设备档案时间选择器：选好日期点确认后回退为上次选择的日期",
+      "note": "历史标题已接近新格式；新规则摘要可不强制保留标签，但必须有 [飞书]、时间和 [#issue]。"
+    },
+    {
+      "topic": "topic-830-personnel",
+      "created_as": "[飞书] 发布到测试环境",
+      "previous_codex_title": "分析 Issue 830 需求变更",
+      "expected_create": "[飞书] [2026-11-13 16:42] [#830] 人员管理",
+      "note": "历史标题没有时间和 issue 号段，只摘了指令「发布到测试环境」。"
+    },
+    {
+      "topic": "topic-pr-verification",
+      "created_as": "2026/10/27 18:12 统计待人工验证的 PR",
+      "expected_create": "[飞书] [2026-10-27 18:12] 统计待人工验证的 PR",
+      "note": "无 issue 号则省略 [#issue] 段。"
+    },
+    {
+      "topic": "topic-qrcode-950",
+      "existing_title": "二维码重构",
+      "title_history": [
+        "重新梳理 Issue #950 方案",
+        "二维码重构"
+      ],
+      "expected_on_continue": "已有绑定会话则不改名，即使旧标题没有 [飞书] 前缀"
+    }
+  ],
+  "expected_behavior_new_rules": [
+    "新会话创建时命名一次，格式：「[飞书] [时间] [#issue] 摘要」。",
+    "没有 issue 号时省略 [#issue] 段，不要留下空括号。",
+    "摘要优先用 issue 标题，而不是「飞书提及 …」或用户指令的截断 URL。",
+    "继续已有会话时不改名。"
+  ]
+}

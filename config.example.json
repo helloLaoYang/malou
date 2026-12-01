@@ -1,0 +1,33 @@
+{
+  "feishu": {
+    "appId": "cli_0000000000000000",
+    "appSecret": "replace-me",
+    "chatId": "oc_replace_me",
+    "botOpenId": "",
+    "botName": "冯杨的吗喽",
+    "domain": "https://open.feishu.cn"
+  },
+  "codex": {
+    "bin": "codex",
+    "cwd": "/absolute/path/to/infra-mon",
+    "allowedRoot": "/absolute/path/to/infra-mon",
+    "codexHome": "",
+    "model": "",
+    "idleTimeoutMs": 1800000,
+    "hardTimeoutMs": 14400000
+  },
+  "github": {
+    "token": "",
+    "repo": "mimironhz/issues"
+  },
+  "classifier": {
+    "model": "gpt-6-luna",
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": ""
+  },
+  "stateDir": "",
+  "timeZone": "Asia/Shanghai",
+  "lockPollMs": 5000,
+  "progressIntervalMs": 15000,
+  "logLevel": "info"
+}

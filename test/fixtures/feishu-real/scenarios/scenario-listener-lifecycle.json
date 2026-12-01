@@ -1,0 +1,225 @@
+{
+  "id": "scenario-listener-lifecycle",
+  "title": "监听进程启停与就绪超时",
+  "scenario_tags": [
+    "listener-ready",
+    "listener-closed",
+    "process-error",
+    "readiness-timeout"
+  ],
+  "counts_in_events_jsonl": {
+    "listener.ready": 28,
+    "listener.process_error": 26,
+    "listener.closed": 54,
+    "listener.diagnostic": 30,
+    "listener.readiness_timeout": 1
+  },
+  "samples": [
+    {
+      "at": {
+        "iso": "2026-11-13T15:32:58+08:00",
+        "label": "2026-11-13 15:32:58 Asia/Shanghai",
+        "epoch_ms": 1794555178091
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:36:19+08:00",
+        "label": "2026-11-13 15:36:19 Asia/Shanghai",
+        "epoch_ms": 1794555379000
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:36:19+08:00",
+        "label": "2026-11-13 15:36:19 Asia/Shanghai",
+        "epoch_ms": 1794555379016
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:36:21+08:00",
+        "label": "2026-11-13 15:36:21 Asia/Shanghai",
+        "epoch_ms": 1794555381534
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:38:03+08:00",
+        "label": "2026-11-13 15:38:03 Asia/Shanghai",
+        "epoch_ms": 1794555483420
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:38:03+08:00",
+        "label": "2026-11-13 15:38:03 Asia/Shanghai",
+        "epoch_ms": 1794555483537
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:38:06+08:00",
+        "label": "2026-11-13 15:38:06 Asia/Shanghai",
+        "epoch_ms": 1794555486196
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:43:48+08:00",
+        "label": "2026-11-13 15:43:48 Asia/Shanghai",
+        "epoch_ms": 1794555828964
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:43:49+08:00",
+        "label": "2026-11-13 15:43:49 Asia/Shanghai",
+        "epoch_ms": 1794555829083
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:43:51+08:00",
+        "label": "2026-11-13 15:43:51 Asia/Shanghai",
+        "epoch_ms": 1794555831331
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:54:08+08:00",
+        "label": "2026-11-13 15:54:08 Asia/Shanghai",
+        "epoch_ms": 1794556448524
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T15:54:08+08:00",
+        "label": "2026-11-13 15:54:08 Asia/Shanghai",
+        "epoch_ms": 1794556448644
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T22:09:18+08:00",
+        "label": "2026-11-20 22:09:18 Asia/Shanghai",
+        "epoch_ms": 1795183758221
+      },
+      "code": "listener.readiness_timeout",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T22:29:51+08:00",
+        "label": "2026-11-20 22:29:51 Asia/Shanghai",
+        "epoch_ms": 1795184991895
+      },
+      "code": "listener.diagnostic",
+      "has_thread": false,
+      "warning": true
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T22:29:51+08:00",
+        "label": "2026-11-20 22:29:51 Asia/Shanghai",
+        "epoch_ms": 1795184991908
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": 3
+    },
+    {
+      "at": {
+        "iso": "2026-11-20T22:30:54+08:00",
+        "label": "2026-11-20 22:30:54 Asia/Shanghai",
+        "epoch_ms": 1795185054302
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-24T10:43:43+08:00",
+        "label": "2026-11-24 10:43:43 Asia/Shanghai",
+        "epoch_ms": 1795488223651
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-24T10:43:44+08:00",
+        "label": "2026-11-24 10:43:44 Asia/Shanghai",
+        "epoch_ms": 1795488224166
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    },
+    {
+      "at": {
+        "iso": "2026-11-24T10:45:44+08:00",
+        "label": "2026-11-24 10:45:44 Asia/Shanghai",
+        "epoch_ms": 1795488344354
+      },
+      "code": "listener.ready",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-25T16:48:46+08:00",
+        "label": "2026-11-25 16:48:46 Asia/Shanghai",
+        "epoch_ms": 1795596526283
+      },
+      "code": "listener.process_error",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-25T16:48:46+08:00",
+        "label": "2026-11-25 16:48:46 Asia/Shanghai",
+        "epoch_ms": 1795596526795
+      },
+      "code": "listener.closed",
+      "has_thread": false,
+      "exit_code": -1
+    }
+  ],
+  "historical_behavior": [
+    "监听进程多次重启；出现过 listener.readiness_timeout（2026-11-20 前后）。",
+    "launchd 当前以退出码 78 停止（配置/源码缺失导致不会反复拉起），这不属于本夹具的功能断言。"
+  ],
+  "expected_behavior_new_rules": [
+    "配置错误应以退出码 78 退出，避免 launchd 疯狂重启。",
+    "就绪超时应可观察、可恢复，不得向飞书主群发消息。"
+  ],
+  "message_text_included": false
+}

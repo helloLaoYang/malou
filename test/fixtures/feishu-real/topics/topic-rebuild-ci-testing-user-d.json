@@ -1,0 +1,132 @@
+{
+  "id": "topic-rebuild-ci-testing-user-d",
+  "title": "另一用户同样要求重建 ci-testing",
+  "group": {
+    "id": "chat_devtest",
+    "name": "开发测试"
+  },
+  "thread_id": null,
+  "root_id": "mid_rebuild_ci_user_d",
+  "era": [
+    "opencode"
+  ],
+  "issues": [],
+  "prs": [],
+  "scenario_tags": [
+    "main-group-mention",
+    "legacy-opencode",
+    "possibly-no-thread-recorded"
+  ],
+  "summary": "OpenCode 时期：UserD 也在主群 @吗喽「重建 ci-testing 并逐一重新合并 QA-ready 的 PR」。本地没有记录到由此产生的 thread_id，可能仍停在主群，或话题信息未写入 state。",
+  "historical_behavior": [
+    "作为一条主群提及被处理；未见 thread_id。"
+  ],
+  "expected_behavior_new_rules": [
+    "主群 @ 必须新开话题再回复，不能在主群直回。",
+    "与 UserOwner 那条「重建 ci-testing」是否合并为同一会话：若上下文相同且策略允许匹配已有会话标题，可以续用；否则新建。新规则用模型按标题匹配，匹配不上就新建。夹具应保留「另一用户提出几乎相同的主群任务」这一情形。"
+  ],
+  "gaps": [
+    "没有记录到 thread_id，也没有后续话题消息。未调用飞书接口核对该消息是否被做成话题。"
+  ],
+  "message_text_included": true,
+  "sessions": [
+    {
+      "id": "sess_opencode_pr_verify",
+      "kind": "opencode",
+      "title": null,
+      "title_history": [],
+      "updated_at": null,
+      "in_session_index": false
+    }
+  ],
+  "jobs": [
+    {
+      "source": "opencode",
+      "message_id": "mid_rebuild_ci_user_d",
+      "stage": "blocked",
+      "session": {
+        "id": "sess_opencode_pr_verify",
+        "kind": "opencode",
+        "title": null,
+        "title_history": [],
+        "updated_at": null,
+        "in_session_index": false
+      },
+      "session_title_payload": null,
+      "route_reason": "历史会话正在核验 ci-testing 基线及已集成 PR，并明确后续需从 origin/dev 重建；本次重建并逐一合并 QA-ready PR 是同一任务的延续。",
+      "received_at": {
+        "iso": "2026-11-03T18:21:40+08:00",
+        "label": "2026-11-03 18:21:40 Asia/Shanghai",
+        "epoch_ms": 1793701300628
+      },
+      "updated_at": {
+        "iso": "2026-11-03T18:21:55+08:00",
+        "label": "2026-11-03 18:21:55 Asia/Shanghai",
+        "epoch_ms": 1793701315493
+      },
+      "event": {
+        "content": "@冯杨的吗喽 重建ci-testing 并逐一重新合并QA-ready的PR",
+        "create_time": {
+          "iso": "2026-11-03T18:21:39+08:00",
+          "label": "2026-11-03 18:21:39 Asia/Shanghai",
+          "epoch_ms": 1793701299632
+        },
+        "sender_id": "user_d",
+        "sender_name": "UserD",
+        "reply_to": null,
+        "root_id": null,
+        "thread_id": null,
+        "chat_id": "chat_devtest"
+      },
+      "reply_id": null,
+      "error": "Directory not found: /Users/user_owner/.workspace/infra-mon-lark-616bb464fdbc9f844ebc",
+      "recovery": null,
+      "result": null,
+      "messages": [
+        {
+          "message_id": "mid_rebuild_ci_user_d",
+          "type": "text",
+          "sender_id": "user_d",
+          "sender_name": null,
+          "sender_kind": "user",
+          "text": "@_user_1 重建ci-testing 并逐一重新合并QA-ready的PR",
+          "create_time": null,
+          "parent_id": null,
+          "root_id": null,
+          "thread_id": null
+        }
+      ]
+    }
+  ],
+  "timeline": [],
+  "messages": [
+    {
+      "message_id": "mid_rebuild_ci_user_d",
+      "type": "text",
+      "sender_id": "user_d",
+      "sender_name": null,
+      "sender_kind": "user",
+      "text": "@_user_1 重建ci-testing 并逐一重新合并QA-ready的PR",
+      "create_time": null,
+      "parent_id": null,
+      "root_id": null,
+      "thread_id": null
+    }
+  ],
+  "topic_links": [
+    {
+      "message_id": "mid_rebuild_ci_user_d",
+      "thread_id": null,
+      "root_id": null,
+      "reply_to": null,
+      "session_id": "sess_opencode_pr_verify",
+      "source": "plugin-state"
+    }
+  ],
+  "stats": {
+    "jobs": 1,
+    "timeline_events": 0,
+    "messages": 1,
+    "sessions": 1
+  }
+}

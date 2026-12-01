@@ -1,0 +1,64 @@
+{
+  "id": "scenario-ambiguous-and-fallback",
+  "title": "话题绑定不明确、无法 resume 旧会话、沙箱策略错误",
+  "scenario_tags": [
+    "ambiguous-session",
+    "resume-fallback-create",
+    "sandbox-policy-error",
+    "blocked-notice-failed"
+  ],
+  "related_topic": "topic-830-personnel",
+  "events": [
+    {
+      "at": {
+        "iso": "2026-11-13T16:18:18+08:00",
+        "label": "2026-11-13 16:18:18 Asia/Shanghai",
+        "epoch_ms": 1794557898893
+      },
+      "code": "codex.resume_fallback_create",
+      "message_id": "mid_830_early_resume",
+      "previous_session_id": "sess_opencode_830_a",
+      "error": "无法续用 Codex 会话 sess_opencode_830_a：未能从 ~/.codex/sessions rollout 确定其创建时的模型与推理强度（未找到对应的 rollout 文件）。为避免静默改用当前 config.toml，已阻止本次 resume。",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T16:42:49+08:00",
+        "label": "2026-11-13 16:42:49 Asia/Shanghai",
+        "epoch_ms": 1794559369524
+      },
+      "code": "message.blocked",
+      "message_id": "mid_830_publish",
+      "error": "Ambiguous Feishu topic session",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T16:49:18+08:00",
+        "label": "2026-11-13 16:49:18 Asia/Shanghai",
+        "epoch_ms": 1794559758707
+      },
+      "code": "message.blocked",
+      "message_id": "mid_830_publish",
+      "error": "Codex 执行失败：app-server error: {\"code\":-32600,\"message\":\"Invalid request: invalid type: string \\\"workspace-write\\\", expected internally tagged enum SandboxPolicyDeserialize\"}",
+      "has_thread": false
+    },
+    {
+      "at": {
+        "iso": "2026-11-13T16:49:24+08:00",
+        "label": "2026-11-13 16:49:24 Asia/Shanghai",
+        "epoch_ms": 1794559764189
+      },
+      "code": "message.blocked_notice_failed",
+      "message_id": "mid_830_publish",
+      "error": "Notification receipt read-back mismatch",
+      "has_thread": false
+    }
+  ],
+  "expected_behavior_new_rules": [
+    "一个飞书话题绑定了多个会话时，不得静默选错；应续用明确绑定的最近/单一会话，或判定不明确后在话题里说明，而不是再 fallback 新建一堆同名会话。",
+    "无法从 rollout 恢复旧会话的模型参数时，不要静默改用当前 config.toml 去 resume；新规则下应避免再依赖已消失的 OpenCode ses_* 会话。",
+    "沙箱策略参数不合法应视为配置问题并在话题内报告一次，不要当成用户任务失败来回刷。",
+    "回执对不上时，不要因此再发一条主群消息。"
+  ]
+}

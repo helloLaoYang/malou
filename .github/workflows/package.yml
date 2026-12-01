@@ -1,0 +1,57 @@
+name: package
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+
+jobs:
+  macos-arm64:
+    # macos-14 is the Apple Silicon image. This org rejects that label
+    # (macos-14-arm64-us-default is not supported), so use the current
+    # arm64 macOS runner and still require an arm64 Mach-O below.
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - name: Smoke-test the executable
+        run: |
+          set -eu
+          bin="$GITHUB_WORKSPACE/dist/lark-mention-darwin-arm64"
+          file "$bin"
+          file "$bin" | grep -q "arm64"
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+          version="$("$bin" --version)"
+          echo "$version"
+          printf '%s\n' "$version" | grep -q '^lark-mention '
+          set +e
+          "$bin"
+          code=$?
+          set -e
+          test "$code" -eq 78
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lark-mention-darwin-arm64
+          path: dist/lark-mention-darwin-arm64
+          if-no-files-found: error
+      - name: Attach the binary to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          notes="macOS Apple Silicon (arm64) single executable. Node 24 is embedded; no separate Node.js install is required."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/lark-mention-darwin-arm64 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/lark-mention-darwin-arm64 --title "$GITHUB_REF_NAME" --notes "$notes"
+          fi
