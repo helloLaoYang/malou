@@ -77,6 +77,14 @@ export class StateStore {
         posted_at INTEGER NOT NULL,
         PRIMARY KEY (codex_thread_id, topic_key)
       );
+      CREATE TABLE IF NOT EXISTS forwards (
+        message_id TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempts INTEGER NOT NULL,
+        http_status INTEGER,
+        updated_at INTEGER NOT NULL
+      );
     `);
     this.ensureBindingColumn();
     this.insertJob = this.db.prepare(`
@@ -218,6 +226,43 @@ export class StateStore {
       .run(codexThreadId, topicKey, Date.now());
   }
 
+  insertForward(messageId: string, payload: unknown): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO forwards (message_id, payload_json, status, attempts, http_status, updated_at)
+         VALUES (?, ?, 'queued', 0, NULL, ?)`,
+      )
+      .run(messageId, JSON.stringify(payload), Date.now());
+  }
+
+  getForward(messageId: string): ForwardRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM forwards WHERE message_id = ?").get(messageId) as
+      Record<string, unknown> | undefined;
+    return row ? rowToForward(row) : undefined;
+  }
+
+  markForward(
+    messageId: string,
+    status: ForwardStatus,
+    attempts: number,
+    httpStatus: number | null,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE forwards SET status = ?, attempts = ?, http_status = ?, updated_at = ? WHERE message_id = ?`,
+      )
+      .run(status, attempts, httpStatus, Date.now(), messageId);
+  }
+
+  listRetryableForwards(): ForwardRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM forwards WHERE status IN ('queued', 'failed') ORDER BY updated_at ASC`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((row) => rowToForward(row));
+  }
+
   clearLockNotices(codexThreadId: string): void {
     this.db.prepare("DELETE FROM lock_notices WHERE codex_thread_id = ?").run(codexThreadId);
   }
@@ -238,6 +283,28 @@ export class StateStore {
     if (columns.some((column) => column.name === "confirmed_session_id")) return;
     this.db.exec("ALTER TABLE topic_bindings ADD COLUMN confirmed_session_id TEXT");
   }
+}
+
+export type ForwardStatus = "queued" | "sending" | "sent" | "rejected" | "failed";
+
+export interface ForwardRecord {
+  messageId: string;
+  payload: unknown;
+  status: ForwardStatus;
+  attempts: number;
+  httpStatus: number | null;
+}
+
+function rowToForward(row: Record<string, unknown>): ForwardRecord {
+  const status = String(row.status);
+  const known: ForwardStatus[] = ["queued", "sending", "sent", "rejected", "failed"];
+  return {
+    messageId: String(row.message_id),
+    payload: JSON.parse(String(row.payload_json)) as unknown,
+    status: known.includes(status as ForwardStatus) ? (status as ForwardStatus) : "failed",
+    attempts: Number(row.attempts) || 0,
+    httpStatus: row.http_status == null ? null : Number(row.http_status),
+  };
 }
 
 function rowToJob(row: Record<string, unknown>): StoredJob {

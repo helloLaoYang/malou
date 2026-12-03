@@ -17,6 +17,7 @@ function baseEnv(root: string): NodeJS.ProcessEnv {
     FEISHU_APP_ID: "cli_0123456789abcdef",
     FEISHU_APP_SECRET: "secret",
     FEISHU_CHAT_ID: "oc_dev",
+    MALOU_MODE: "codex",
     INFRA_MON_ROOT: root,
     CODEX_ALLOWED_ROOT: root,
     HOME: root,
@@ -35,6 +36,46 @@ describe("loadConfig", () => {
     expect(config.codex.hardTimeoutMs).toBe(14_400_000);
     expect(config.classifier.model).toBe("gpt-6-luna");
     expect(config.github.repo).toBe("mimironhz/issues");
+    expect(config.mode).toBe("codex");
+  });
+
+  it("forwards mentions by default and does not require a Codex checkout", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "forward-"));
+    dirs.push(root);
+    const config = loadConfig({
+      FEISHU_APP_ID: "cli_0123456789abcdef",
+      FEISHU_APP_SECRET: "secret",
+      FEISHU_CHAT_ID: "oc_dev",
+      GROK_WEBHOOK_URL: "https://hooks.example/grok",
+      GROK_WEBHOOK_TOKEN: "webhook-token",
+      HOME: root,
+      PATH: "/usr/bin",
+    });
+    expect(config.mode).toBe("forward");
+    expect(config.forward.url).toBe("https://hooks.example/grok");
+    expect(config.forward.token).toBe("webhook-token");
+    expect(config.forward.maxAttempts).toBe(4);
+    expect(config.codex.cwd).toBe("");
+  });
+
+  it("exits 78 when the webhook is missing and never accepts a placeholder token", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "forward-"));
+    dirs.push(root);
+    const env = {
+      FEISHU_APP_ID: "cli_0123456789abcdef",
+      FEISHU_APP_SECRET: "secret",
+      FEISHU_CHAT_ID: "oc_dev",
+      HOME: root,
+    };
+    expect(() => loadConfig(env)).toThrow(/GROK_WEBHOOK_URL/);
+    expect(() =>
+      loadConfig({
+        ...env,
+        GROK_WEBHOOK_URL: "https://hooks.example/grok",
+        GROK_WEBHOOK_TOKEN: "replace-me",
+      }),
+    ).toThrow(/GROK_WEBHOOK_TOKEN/);
+    expect(() => loadConfig({ ...env, MALOU_MODE: "codex-please" })).toThrow(/MALOU_MODE/);
   });
 
   it("rejects a relative root and a missing binary", () => {

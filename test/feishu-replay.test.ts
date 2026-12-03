@@ -1,19 +1,21 @@
 import http from "node:http";
 import https from "node:https";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexDisconnectedError } from "../src/codex/errors.js";
+import { MentionForwarder } from "../src/forward/forwarder.js";
 import { CONFIRMATION_LEAD, DISCONNECT_NOTICE, LOCK_NOTICE } from "../src/copy.js";
 import { deterministicMatch } from "../src/matcher/classifier.js";
 import type { InboundMessage } from "../src/feishu/events.js";
 import { Orchestrator, type FeishuGateway } from "../src/router/orchestrator.js";
 import { requestsNewSession } from "../src/router/new-session.js";
+import { extractGithubUrls, extractIssueRefs } from "../src/session/issues.js";
 import { StateStore } from "../src/session/store.js";
 import { TurnWatchdog } from "../src/turn/timeout.js";
-import { loadFixtures, type TopicFixture } from "./feishu-replay-load.js";
+import { loadFixtures, type FixtureJob, type TopicFixture } from "./feishu-replay-load.js";
 import { FakeCodex } from "./harness.js";
 
 vi.mock("@larksuiteoapi/node-sdk", () => {
@@ -522,5 +524,149 @@ function setup(options: {
     set now(value: Date) {
       now = value;
     },
+  };
+}
+
+describe("fixture replay webhook payloads", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("posts one exact payload per accepted mention in all 13 topics and never sends Feishu", async () => {
+    expect(fixtures.topics).toHaveLength(13);
+    const posted: unknown[] = [];
+    for (const topic of fixtures.topics) {
+      const dir = mkdtempSync(path.join(tmpdir(), "forward-replay-"));
+      dirs.push(dir);
+      const store = new StateStore(dir);
+      let now = new Date(0);
+      const forwarder = new MentionForwarder({
+        allowedChatId: "chat_devtest",
+        botOpenId: "bot_malou",
+        botName: "冯杨的吗喽",
+        webhookUrl: "https://hooks.example/grok",
+        webhookToken: "fixture-token",
+        maxAttempts: 4,
+        store,
+        now: () => now,
+        sleep: async () => undefined,
+        fetchImpl: async (_input, init) => {
+          const headers = new Headers(init?.headers);
+          expect(headers.get("authorization")).toBe("Bearer fixture-token");
+          expect(headers.get("content-type")).toBe("application/json");
+          posted.push(JSON.parse(String(init?.body)));
+          return new Response("ok", { status: 200 });
+        },
+      });
+      for (const job of topic.jobs) {
+        now = new Date(job.received_at.iso);
+        forwarder.accept(jobToMention(job));
+        await forwarder.drain();
+        expect(posted.at(-1)).toEqual(expectedPayload(job));
+      }
+      expect(store.getForward(topic.jobs[0]?.message_id ?? "")?.status).toBe("sent");
+      store.close();
+    }
+
+    const root = posted.find(
+      (body) => isPayload(body) && body.message_id === "mid_1154_root",
+    ) as PayloadBody;
+    expect(root).toEqual({
+      event_type: "feishu.mention",
+      chat_id: "chat_devtest",
+      thread_id: null,
+      root_message_id: "mid_1154_root",
+      message_id: "mid_1154_root",
+      sender_open_id: "user_owner",
+      sender_name: null,
+      text: "@冯杨的吗喽 https://github.com/mimironhz/issues/issues/1154 处理一下这个问题",
+      topic_title: null,
+      issues: [1154],
+      github_urls: ["https://github.com/mimironhz/issues/issues/1154"],
+      is_new_session_request: false,
+      received_at: "2026-11-16T07:09:08.000Z",
+    });
+
+    const renamed = posted.find(
+      (body) => isPayload(body) && body.message_id === "mid_099",
+    ) as PayloadBody;
+    expect(renamed.is_new_session_request).toBe(true);
+    expect(renamed.issues).toEqual([967]);
+    expect(renamed.github_urls).toEqual(["https://github.com/mimironhz/issues/issues/967"]);
+    expect(renamed.sender_name).toBe("UserOwner");
+
+    const duplicated = posted.find(
+      (body) => isPayload(body) && body.message_id === "mid_1166_groot",
+    ) as PayloadBody;
+    expect(duplicated.issues).toEqual([1165, 1166, 1167]);
+    expect(duplicated.github_urls).toEqual(["https://github.com/mimironhz/issues/issues/1166"]);
+
+    const forwarderSource = readFileSync(path.resolve("src/forward/forwarder.ts"), "utf8");
+    expect(forwarderSource).not.toMatch(
+      /replyInThread|addReaction|LarkFeishuGateway|createLarkClients/,
+    );
+    const indexSource = readFileSync(path.resolve("src/index.ts"), "utf8");
+    const runForward = indexSource.slice(
+      indexSource.indexOf("function runForward"),
+      indexSource.indexOf("function thisModulePath"),
+    );
+    expect(runForward).not.toMatch(/LarkFeishuGateway|replyInThread|addReaction|CodexExecClient/);
+    expect(() => globalThis.fetch("https://open.feishu.cn")).toThrow(/fixture replay blocked/);
+  });
+});
+
+interface PayloadBody {
+  event_type: string;
+  chat_id: string;
+  thread_id: string | null;
+  root_message_id: string;
+  message_id: string;
+  sender_open_id: string | null;
+  sender_name: string | null;
+  text: string;
+  topic_title: string | null;
+  issues: number[];
+  github_urls: string[];
+  is_new_session_request: boolean;
+  received_at: string;
+}
+
+function isPayload(value: unknown): value is PayloadBody {
+  return typeof value === "object" && value !== null && "message_id" in value;
+}
+
+function expectedPayload(job: FixtureJob): PayloadBody {
+  const text = job.event.content;
+  return {
+    event_type: "feishu.mention",
+    chat_id: job.event.chat_id || "chat_devtest",
+    thread_id: job.event.thread_id || null,
+    root_message_id: job.event.root_id || job.message_id,
+    message_id: job.message_id,
+    sender_open_id: job.event.sender_id || null,
+    sender_name: job.event.sender_name || null,
+    text,
+    topic_title: null,
+    issues: extractIssueRefs(text).map((ref) => ref.number),
+    github_urls: extractGithubUrls(text),
+    is_new_session_request: requestsNewSession(text),
+    received_at: new Date(job.received_at.iso).toISOString(),
+  };
+}
+
+function jobToMention(job: FixtureJob): InboundMessage {
+  const event = job.event;
+  return {
+    messageId: job.message_id,
+    chatId: event.chat_id || "chat_devtest",
+    ...(event.thread_id ? { threadId: event.thread_id } : {}),
+    ...(event.root_id ? { rootId: event.root_id } : {}),
+    ...(event.reply_to ? { parentId: event.reply_to } : {}),
+    messageType: "text",
+    rawContent: JSON.stringify({ text: event.content }),
+    mentions: [{ openId: "bot_malou", name: "冯杨的吗喽" }],
+    ...(event.sender_id ? { senderOpenId: event.sender_id } : {}),
+    ...(event.sender_name ? { senderName: event.sender_name } : {}),
   };
 }

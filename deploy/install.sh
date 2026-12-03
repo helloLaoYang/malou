@@ -10,6 +10,7 @@ UID_NUM="$(id -u)"
 STATE_DIR="${HOME_DIR}/.local/state/lark-mention"
 CONFIG_DIR="${HOME_DIR}/.config/lark-mention"
 CONFIG_FILE="${LARK_MENTION_CONFIG:-${CONFIG_DIR}/config.json}"
+ENV_FILE="${LARK_MENTION_ENV_FILE:-${CONFIG_DIR}/env}"
 PLIST_DEST="${HOME_DIR}/Library/LaunchAgents/${LABEL}.plist"
 TEMPLATE="${ROOT}/deploy/${LABEL}.plist.template"
 INSTALL_BIN="${HOME_DIR}/.local/bin/lark-mention"
@@ -62,11 +63,28 @@ if [[ ! -x "${SRC_BIN}" ]]; then
 fi
 
 mkdir -p "${STATE_DIR}/logs" "${CONFIG_DIR}" "${HOME_DIR}/Library/LaunchAgents" "$(dirname "${INSTALL_BIN}")"
+if [[ ! -f "${ENV_FILE}" ]]; then
+  cat > "${ENV_FILE}" <<'EOF'
+# Read by the LaunchAgent via LARK_MENTION_ENV_FILE. Mode 600.
+# Do not put these values in the plist.
+FEISHU_APP_ID=
+FEISHU_APP_SECRET=
+FEISHU_CHAT_ID=
+GROK_WEBHOOK_URL=
+GROK_WEBHOOK_TOKEN=
+# Optional. If GROK_WEBHOOK_TOKEN is empty on macOS, the process reads this Keychain item:
+# security add-generic-password -s malou-grok-webhook -a "$USER" -w 'the-token'
+GROK_WEBHOOK_KEYCHAIN_SERVICE=
+EOF
+  chmod 600 "${ENV_FILE}"
+  echo "Wrote ${ENV_FILE}. Fill in the Feishu app and the Grok webhook, then re-run install.sh." >&2
+  echo "The webhook token stays in this file or in the Keychain. It is not written into the plist." >&2
+  exit 78
+fi
 if [[ ! -f "${CONFIG_FILE}" ]]; then
   cp "${ROOT}/config.example.json" "${CONFIG_FILE}"
   chmod 600 "${CONFIG_FILE}"
-  echo "Wrote ${CONFIG_FILE}. Fill in Feishu credentials and the infra-mon path, then re-run install.sh." >&2
-  exit 78
+  echo "Wrote ${CONFIG_FILE}." >&2
 fi
 
 cp "${SRC_BIN}" "${INSTALL_BIN}"
@@ -77,9 +95,9 @@ if command -v codex >/dev/null 2>&1; then
   PATH_VALUE="$(dirname "$(command -v codex)"):${PATH_VALUE}"
 fi
 
-python3 - "${TEMPLATE}" "${PLIST_DEST}" "${INSTALL_BIN}" "${HOME_DIR}" "${PATH_VALUE}" "${CONFIG_FILE}" "${STATE_DIR}" <<'PY'
+python3 - "${TEMPLATE}" "${PLIST_DEST}" "${INSTALL_BIN}" "${HOME_DIR}" "${PATH_VALUE}" "${CONFIG_FILE}" "${STATE_DIR}" "${ENV_FILE}" <<'PY'
 import pathlib, sys
-template, dest, binary, home, path_value, config, state = sys.argv[1:]
+template, dest, binary, home, path_value, config, state, env_file = sys.argv[1:]
 text = pathlib.Path(template).read_text()
 replacements = {
     "__BIN__": binary,
@@ -87,6 +105,7 @@ replacements = {
     "__PATH__": path_value,
     "__CONFIG__": config,
     "__STATE__": state,
+    "__ENV_FILE__": env_file,
 }
 for key, value in replacements.items():
     if key not in text:

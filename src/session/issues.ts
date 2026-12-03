@@ -43,6 +43,18 @@ export function extractIssueRefs(text: string): IssueRef[] {
   return refs;
 }
 
+/** GitHub issue/PR URLs in first-seen order, without a trailing period or comma. */
+export function extractGithubUrls(text: string): string[] {
+  const pattern =
+    /https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+(?:[/?#][^\s)]*)?/gi;
+  const urls: string[] = [];
+  for (const match of text.matchAll(pattern)) {
+    const url = (match[0] ?? "").replace(/[.,;]+$/, "");
+    if (url && !urls.includes(url)) urls.push(url);
+  }
+  return urls;
+}
+
 /** Prefer an issue/PR in the configured repo, otherwise a bare #number. */
 export function primaryIssueNumber(refs: readonly IssueRef[], repo: string): number | undefined {
   const [owner, name] = repo.split("/");
