@@ -1,6 +1,8 @@
 # 吗喽
 
-「冯杨的吗喽」是跑在这台 Mac 上的飞书机器人。它只听「开发测试」这一个群里 **@ 本机器人** 的消息，把话题交给本机的 Codex（`codex exec --json`），工作目录锁在 `infra-mon` 里，再把进度和结果回帖到飞书话题。不需要公网回调地址。
+「冯杨的吗喽」是跑在这台 Mac 上的飞书监听进程。默认模式是 `forward`：它只听「开发测试」这一个群里 **@ 本机器人** 的消息，抽出话题和 issue，把一条 JSON POST 到 Grok Bot 的 webhook。这个模式不启动 Codex，也不往飞书发消息（没有「已读」、没有表情）。
+
+本机的 Codex 路径还在，只有显式设置 `MALOU_MODE=codex` 时才会走。默认启动不需要 `INFRA_MON_ROOT`、Codex 或分类模型。
 
 launchd 标签：`cn.mimiron.lark-mention`。
 
@@ -10,61 +12,72 @@ launchd 标签：`cn.mimiron.lark-mention`。
 flowchart TD
   subgraph feishu [飞书]
     Group["开发测试群"]
-    Topic["话题 thread"]
   end
   subgraph daemon ["本机守护进程 cn.mimiron.lark-mention"]
     WS["WSClient 长连接"]
     Filter["过滤：群 + @ 本机器人"]
     Dedupe["SQLite 按 message_id 去重"]
-    Match["话题绑定 / issue 抽取 / LLM 匹配"]
-    Queue["写入锁队列"]
+    Extract["issue 号 / GitHub URL / 新建会话"]
     Store["~/.local/state/lark-mention"]
   end
-  subgraph codex [Codex]
-    App["codex exec --json"]
-    Repo["infra-mon"]
-  end
+  Grok["GROK_WEBHOOK_URL"]
   Group --> WS --> Filter
   Filter -->|忽略并记日志| Store
-  Filter --> Dedupe --> Match
-  Match --> Queue --> App
-  App --> Repo
-  App -->|进度与结果| Topic
-  Queue -->|锁占用时只通知一次| Topic
-  Match --> Store
+  Filter --> Dedupe --> Extract --> Grok
+  Extract --> Store
 ```
 
 模块：
 
-| 路径                         | 职责                                                 |
-| ---------------------------- | ---------------------------------------------------- |
-| `src/config.ts`              | 环境变量 + JSON 配置，启动时校验目录，失败退出码 78  |
-| `src/feishu/lark.ts`         | `@larksuiteoapi/node-sdk` 长连接、话题回复、Get 表情 |
-| `src/feishu/filter.ts`       | 只放行配置群里 @ 到本机器人的消息                    |
-| `src/feishu/routing.ts`      | 主群消息开新话题；已在话题里则留在话题               |
-| `src/router/orchestrator.ts` | 把一条消息路由到会话、锁队列或新会话                 |
-| `src/matcher/classifier.ts`  | 用可配置模型（默认 `gpt-6-luna`）做会话标题模糊匹配  |
-| `src/session/title.ts`       | Titles for Feishu confirmations and matching         |
-| `src/session/issues.ts`      | 抽取 `#830` 和 GitHub issue/PR 链接                  |
-| `src/session/github.ts`      | 用 token 读 `mimironhz/issues` 的标题                |
-| `src/session/store.ts`       | 本进程自己的 SQLite + JSONL，不碰 Codex 的库         |
-| `src/codex/client.ts`        | Codex CLI subprocess and JSONL event handling        |
-| `src/lock/probe.ts`          | 查看 `thread-writer-locks`，不抢锁、不删锁           |
-| `src/turn/timeout.ts`        | 空闲超时与硬上限                                     |
-| `deploy/`                    | launchd plist 与安装脚本                             |
+| 路径                         | 职责                                                       |
+| ---------------------------- | ---------------------------------------------------------- |
+| `src/config.ts`              | 环境变量 + JSON 配置。缺必填项退出码 78                    |
+| `src/forward/forwarder.ts`   | 默认路径：过滤、去重、POST webhook，不发飞书消息           |
+| `src/forward/payload.ts`     | `feishu.mention` JSON                                      |
+| `src/forward/webhook.ts`     | 5xx 和网络错误退避重试，4xx 不重试                         |
+| `src/secrets.ts`             | 从 env 文件或 macOS Keychain 读 webhook token，不写日志    |
+| `src/feishu/lark.ts`         | `@larksuiteoapi/node-sdk` 长连接。转发模式不用它发消息     |
+| `src/feishu/filter.ts`       | 只放行配置群里 @ 到本机器人的消息                          |
+| `src/session/issues.ts`      | 抽取 `#830` 和 GitHub issue/PR 链接。同一编号保留 URL 形式 |
+| `src/session/store.ts`       | 本进程自己的 SQLite + JSONL                                |
+| `src/router/orchestrator.ts` | 仅 `MALOU_MODE=codex`：把消息交给本机 Codex                |
+| `deploy/`                    | launchd plist 与安装脚本                                   |
 
 ## 行为规则
 
-1. **只听一个群里的 @。** `chat_id` 必须是「开发测试」。没 @、@ 的不是这个机器人、群不对，都会记一条过滤日志后丢掉，例如 `[lark-mention] listener.event_filtered reason="bot is not mentioned" message_id=om_xxx`。原因包括 `chat not allowed`、`mentions missing`、`bot is not mentioned`。
-2. **只在话题里说话。** 回复一律 `reply_in_thread: true`。触发消息如果在主群时间线，就从这条消息开一个新话题；已经在话题里就继续这个话题。不会往主群时间线发消息。
-3. **Codex runs in the configured InfraMon checkout.** The checkout and allowed root must exist, and the checkout must resolve inside that root. Both new and resumed runs use that working directory and explicit writable root with the `workspace-write` sandbox. Network access stays enabled for services such as Jenkins, and the CLI approval policy is `never`.
-4. **The bot stores a title for each new session.** Feishu uses the title format `[飞书] [时间] [#issue号] 内容摘要`, omitting the issue slot when there is no reference. The summary uses the GitHub issue title when available and the message text otherwise. Codex generates its own session title.
-5. **Match before starting a new session.** The bot uses issue references or a configurable LLM to match topic context against session titles already recorded in its SQLite state, including existing Feishu bindings. An unmatched topic starts a new session, whose ID arrives from the CLI when execution starts. Later messages in a bound topic resume that exact session.
-6. **续聊不再发「已读」。** 同一个话题第一次绑定会话时，话题里发一条 `已读，已关联 Codex 会话`。之后只给那条消息加 **Get** 表情，不再发第二条已读。
-7. **A held writer lock queues the turn.** The bot checks `$CODEX_HOME/thread-writer-locks/<id>.lock` and handles the CLI's writer-lock error if another process claims it first. The bot posts one notice and resumes the same session when the lock clears. Each CLI process releases its writer lock when it exits.
-8. **Timeouts.** After 30 minutes of inactivity or 4 hours in a single turn, the bot sends `SIGINT` to the CLI process and posts a notice in Feishu. Both limits are configurable.
-9. **不改 Codex 自己的库。** 不会打开 `state_5.sqlite`。本进程的状态在 `~/.local/state/lark-mention/`（SQLite + `events.jsonl` + `logs/`），路径可配。
-10. **飞书重推不会做两遍。** 用 `message_id` 去重。进程重启后，已经做完的不会再做；已经成功提交给 Codex 的那一轮也不会再提交一次（避免把同一句话写进会话两遍）。还没提交的会接着做。
+1. **只听一个群里的 @。** `chat_id` 必须是「开发测试」。没 @、@ 的不是这个机器人、群不对，都会记一条过滤日志后丢掉。原因包括 `chat not allowed`、`mentions missing`、`bot is not mentioned`、`sender is bot`。
+2. **转发模式不发飞书消息。** 不回帖、不发表情、不发「已读」。
+3. **每条受理的 @ 都 POST 一次 JSON。** 地址是 `GROK_WEBHOOK_URL`，头是 `Authorization: Bearer $GROK_WEBHOOK_TOKEN` 和 `Content-Type: application/json`。字段见下面的 payload。
+4. **5xx 和网络错误会重试。** 默认最多 4 次，间隔 250ms、1s、2s，之后记为 `failed`。4xx 记为 `rejected`，不重试。
+5. **重启不会把已经送出的消息再送一次。** SQLite 里 `sent`、`rejected` 和还在 `sending` 的记录都不会再 POST。`queued` 和 `failed` 会在启动时再试，因为上次没有送达。
+6. **同一条飞书消息只处理一次。** 用 `message_id` 去重。
+7. **issue 抽取。** `#1166` 和 `https://github.com/.../issues/1166` 合成同一个编号，并保留 URL。正文里的「新建一个会话」会把 `is_new_session_request` 设为 true。`topic_title` 固定为 null，因为这个模式不回飞书去读话题标题。
+
+### Webhook payload
+
+```json
+{
+  "event_type": "feishu.mention",
+  "chat_id": "oc_xxx",
+  "thread_id": "omt_xxx",
+  "root_message_id": "om_root",
+  "message_id": "om_xxx",
+  "sender_open_id": "ou_xxx",
+  "sender_name": null,
+  "text": "@冯杨的吗喽 …",
+  "topic_title": null,
+  "issues": [1166],
+  "github_urls": ["https://github.com/mimironhz/issues/issues/1166"],
+  "is_new_session_request": false,
+  "received_at": "2026-12-03T00:00:00.000Z"
+}
+```
+
+`thread_id`、`sender_open_id`、`sender_name` 没有时是 null。`root_message_id` 没有根消息时等于 `message_id`。`received_at` 是 UTC ISO。
+
+### Codex 可选模式
+
+`MALOU_MODE=codex` 才需要 `INFRA_MON_ROOT`、`CODEX_ALLOWED_ROOT` 和能找到的 `codex`。那条路径仍然只在话题里回复、把工作目录锁在检出目录里，并用本进程自己的 SQLite，不去打开 Codex 的 `state_5.sqlite`。默认安装不要设这个变量。
 
 ## 飞书应用要开的权限和事件
 
@@ -74,11 +87,7 @@ flowchart TD
 
 - `im.message.receive_v1`（接收消息）
 
-建议开通的权限（应用身份）：
-
-- 获取与发送单聊、群组消息（`im:message`）或等价的「以应用身份发消息」
-- 获取群组中的历史消息，用来读取整个话题（`im:message.group_msg` 或「获取会话历史消息」对应权限）
-- 发送、查看消息表情回复（Get 表情）
+转发模式只需要接收消息。建议开通「获取群组中的消息」以及读取机器人自己信息的权限。只有 `MALOU_MODE=codex` 才需要发消息和表情回复。
 
 把机器人拉进「开发测试」，并确认这个群允许「以话题形式回复」。`chat_id` 以 `oc_` 开头，可从收到的消息事件或飞书开放平台的调试工具里抄。
 
@@ -86,49 +95,52 @@ App ID 必须是 `cli_` 加 16 位十六进制。官方 SDK 的长连接客户�
 
 ## 配置
 
-两处都可以写，环境变量覆盖同名的配置文件字段：
+环境变量覆盖同名的配置文件字段。密钥只放在 env 文件或 macOS Keychain，不写进 plist，也不写进日志。
 
 - 本地：复制 `.env.example` 为 `.env`（已被 gitignore）
-- launchd：`~/.config/lark-mention/config.json`（安装脚本会从 `config.example.json` 生成一份，权限 600）
+- launchd：`~/.config/lark-mention/env`（安装脚本生成，权限 600）。plist 里只有 `LARK_MENTION_ENV_FILE` 的路径
+- 可选的非密钥配置：`~/.config/lark-mention/config.json`
 
-必填：
+转发模式必填：
 
-| 变量                 | 含义                                                                      |
-| -------------------- | ------------------------------------------------------------------------- |
-| `FEISHU_APP_ID`      | 飞书应用 App ID                                                           |
-| `FEISHU_APP_SECRET`  | 飞书应用 App Secret                                                       |
-| `FEISHU_CHAT_ID`     | 「开发测试」的 `chat_id`                                                  |
-| `INFRA_MON_ROOT`     | `infra-mon` 检出目录，绝对路径                                            |
-| `CODEX_ALLOWED_ROOT` | Codex 允许的根目录，绝对路径，必须包含上面的 cwd。默认同 `INFRA_MON_ROOT` |
+| 变量                 | 含义                                       |
+| -------------------- | ------------------------------------------ |
+| `FEISHU_APP_ID`      | 飞书应用 App ID                            |
+| `FEISHU_APP_SECRET`  | 飞书应用 App Secret                        |
+| `FEISHU_CHAT_ID`     | 「开发测试」的 `chat_id`                   |
+| `GROK_WEBHOOK_URL`   | Grok Bot webhook，必须是 http 或 https     |
+| `GROK_WEBHOOK_TOKEN` | Bearer token。空着时才读下面的 Keychain 项 |
 
 常用可选项：
 
-| 变量                        | 默认                                                                       |
-| --------------------------- | -------------------------------------------------------------------------- |
-| `FEISHU_BOT_OPEN_ID`        | 空则启动时请求 `/open-apis/bot/v3/info`                                    |
-| `FEISHU_BOT_NAME`           | `冯杨的吗喽`                                                               |
-| `FEISHU_DOMAIN`             | `https://open.feishu.cn`                                                   |
-| `CODEX_BIN`                 | `codex`                                                                    |
-| `CODEX_HOME`                | `~/.codex`                                                                 |
-| `CODEX_MODEL`               | 不传，沿用 Codex 账号默认模型                                              |
-| `CODEX_IDLE_TIMEOUT_MS`     | `1800000`（30 分钟）                                                       |
-| `CODEX_HARD_TIMEOUT_MS`     | `14400000`（4 小时）                                                       |
-| `GITHUB_TOKEN`              | 空则不用 issue 标题，改用消息摘要                                          |
-| `GITHUB_REPO`               | `mimironhz/issues`                                                         |
-| `CLASSIFIER_MODEL`          | `gpt-6-luna`                                                               |
-| `CLASSIFIER_BASE_URL`       | `https://api.openai.com/v1`                                                |
-| `CLASSIFIER_API_KEY`        | 也可改用 `OPENAI_API_KEY`。空则只在标题里的 `[#号]` 唯一命中时才绑定旧会话 |
-| `LARK_MENTION_STATE_DIR`    | `~/.local/state/lark-mention`                                              |
-| `LARK_MENTION_TIMEZONE`     | `Asia/Shanghai`                                                            |
-| `LARK_MENTION_CONFIG`       | 配置文件路径                                                               |
-| `LARK_MENTION_LOCK_POLL_MS` | `5000`                                                                     |
-| `LOG_LEVEL`                 | `info`                                                                     |
+| 变量                            | 默认                                          |
+| ------------------------------- | --------------------------------------------- |
+| `MALOU_MODE`                    | `forward`。设为 `codex` 才走本机 Codex        |
+| `FEISHU_BOT_OPEN_ID`            | 空则启动时请求 `/open-apis/bot/v3/info`       |
+| `FEISHU_BOT_NAME`               | `冯杨的吗喽`                                  |
+| `FEISHU_DOMAIN`                 | `https://open.feishu.cn`                      |
+| `GROK_WEBHOOK_MAX_ATTEMPTS`     | `4`（1 到 8）                                 |
+| `GROK_WEBHOOK_KEYCHAIN_SERVICE` | 空。macOS 上 token 未设置时读这个 Keychain 项 |
+| `LARK_MENTION_ENV_FILE`         | 空。launchd 指向 `~/.config/lark-mention/env` |
+| `LARK_MENTION_STATE_DIR`        | `~/.local/state/lark-mention`                 |
+| `LARK_MENTION_CONFIG`           | 配置文件路径                                  |
+| `LOG_LEVEL`                     | `info`                                        |
 
-不要把真实的 App Secret、GitHub token 或 classifier key 提交进仓库。
+`MALOU_MODE=codex` 时还要 `INFRA_MON_ROOT`、`CODEX_ALLOWED_ROOT` 和能找到的 `CODEX_BIN`。那一组变量写在 `.env.example` 里。
+
+不要把 App Secret、webhook token、GitHub token 或 classifier key 提交进仓库。日志里也不会打出前两个。
+
+把 token 放进 Keychain（plist 和 env 文件都可以不写 token）：
+
+```bash
+security add-generic-password -s malou-grok-webhook -a "$USER" -w 'the-token'
+```
+
+然后在 env 文件里写 `GROK_WEBHOOK_KEYCHAIN_SERVICE=malou-grok-webhook`，并把 `GROK_WEBHOOK_TOKEN` 留空。安装脚本不会调用 `security`，避免弹出授权框。
 
 ## 本地运行
 
-需要 Node 24（这台机器用 nvm）。Codex CLI 已登录，并且 `codex` 在 `PATH` 里。
+需要 Node 24（这台机器用 nvm）。转发模式不需要 Codex。
 
 ```bash
 nvm use 24
@@ -165,7 +177,19 @@ GitHub Actions 在 Apple Silicon 的 macOS runner（`macos-latest`）上构建�
 bash deploy/install.sh
 ```
 
-脚本优先使用 `dist/lark-mention-darwin-arm64`（没有就用 Node 24 现场 `npm run package`），复制到 `~/.local/bin/lark-mention`，再把 plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。LaunchAgent 只启动这个二进制，工作目录是 `~/.local/state/lark-mention`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到该目录的 `logs/`。`PATH` 里仍然要能找到 `codex`（脚本会把当前 `codex` 所在目录加进去）。
+脚本优先使用 `dist/lark-mention-darwin-arm64`（没有就用 Node 24 现场 `npm run package`），复制到 `~/.local/bin/lark-mention`，再把 plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。LaunchAgent 只启动这个二进制，工作目录是 `~/.local/state/lark-mention`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到该目录的 `logs/`。
+
+第一次运行如果还没有 `~/.config/lark-mention/env`，脚本会生成一份 600 权限的空模板并以 78 退出，不会把 token 写进 plist。填好这五个值后再跑一次：
+
+```bash
+FEISHU_APP_ID=cli_...
+FEISHU_APP_SECRET=...
+FEISHU_CHAT_ID=oc_...
+GROK_WEBHOOK_URL=https://...
+GROK_WEBHOOK_TOKEN=...
+```
+
+token 也可以留空，改填 `GROK_WEBHOOK_KEYCHAIN_SERVICE`，前提是这个 Keychain 项已经存在。`PATH` 里会带上当前 `codex` 的目录，只给 `MALOU_MODE=codex` 用。
 
 卸掉服务（状态目录和 `~/.local/bin/lark-mention` 会留下）：
 
@@ -179,11 +203,11 @@ bash deploy/uninstall.sh
 
 **超时。** Configure the idle and hard limits with `CODEX_IDLE_TIMEOUT_MS` and `CODEX_HARD_TIMEOUT_MS`.
 
-**退出码 78。** launchd 把 78（`EX_CONFIG`）当成配置错误，**不会**再把进程拉起来。常见原因：App ID / Secret / chat_id 没填，`infra-mon` 路径不是绝对路径或不存在，`cwd` 跑到允许根目录外面，或者 `codex` 不在 launchd 的 `PATH` 里。看 `~/.local/state/lark-mention/logs/launchd.err.log` 里的 `config.invalid`。改完配置后执行 `launchctl kickstart -k gui/$(id -u)/cn.mimiron.lark-mention`，或重新跑 `deploy/install.sh`。
+**退出码 78。** launchd 把 78（`EX_CONFIG`）当成配置错误，**不会**再把进程拉起来。转发模式常见原因：App ID / Secret / chat_id 没填，或 `GROK_WEBHOOK_URL` / `GROK_WEBHOOK_TOKEN` 没填。看 `~/.local/state/lark-mention/logs/launchd.err.log` 里的 `config.invalid`。日志只有缺了哪一个变量，没有值本身。改完 `~/.config/lark-mention/env` 后执行 `launchctl kickstart -k gui/$(id -u)/cn.mimiron.lark-mention`，或重新跑 `deploy/install.sh`。
 
-**飞书保存不了长连接。** 本机进程没在线，或 App ID 格式不对。长连接只支持企业自建应用，事件处理必须尽快返回；真正的 Codex 回合在进程内排队，不堵在事件回调里。
+**同一条消息送了两遍。** `sent` 的 `message_id` 写在 `state.sqlite` 的 `forwards` 表里。要重送某一条，停掉进程后删掉那一行。`failed` 会在下次启动时再试；`rejected`（4xx）不会。
 
-**同一条消息做了两遍。** 正常情况下 `message_id` 已写入 SQLite。若要清掉某一条的处理记录，停掉进程后编辑自己的 `state.sqlite`，不要去动 Codex 的 `state_5.sqlite`。
+**飞书保存不了长连接。** 本机进程没在线，或 App ID 格式不对。长连接只支持企业自建应用，事件处理必须尽快返回。转发请求在进程内排队，不堵在事件回调里。
 
 ## Codex CLI
 

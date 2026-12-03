@@ -7,6 +7,12 @@
     "botName": "冯杨的吗喽",
     "domain": "https://open.feishu.cn"
   },
+  "mode": "forward",
+  "grok": {
+    "url": "",
+    "token": "",
+    "maxAttempts": 4
+  },
   "codex": {
     "bin": "codex",
     "cwd": "/absolute/path/to/infra-mon",

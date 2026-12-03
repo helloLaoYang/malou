@@ -11,6 +11,7 @@ export interface InboundMessage {
   rawContent: string;
   mentions: MentionRef[];
   senderOpenId?: string;
+  senderName?: string;
 }
 
 /** Accept either the SDK event body or a full 2.0 envelope. */
@@ -35,6 +36,9 @@ export function normalizeFeishuEvent(data: unknown): InboundMessage | null {
     rawContent: asString(message.content) ?? "",
     mentions: parseMentions(message.mentions),
     senderOpenId: senderId ? asString(senderId.open_id) : undefined,
+    senderName: sender
+      ? emptyToUndefined(asString(sender.sender_name) ?? asString(sender.name))
+      : undefined,
   };
 }
 

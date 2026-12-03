@@ -2,7 +2,7 @@
   "name": "malou",
   "version": "0.1.0",
   "private": true,
-  "description": "Route Feishu mentions to the local Codex CLI in the InfraMon checkout.",
+  "description": "Forward Feishu @ mentions to a Grok webhook. Codex stays behind MALOU_MODE=codex.",
   "type": "module",
   "engines": {
     "node": ">=24"

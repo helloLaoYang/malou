@@ -602,6 +602,7 @@ function envFor(root: string): NodeJS.ProcessEnv {
     FEISHU_APP_ID: "cli_0123456789abcdef",
     FEISHU_APP_SECRET: "secret",
     FEISHU_CHAT_ID: "oc_dev",
+    MALOU_MODE: "codex",
     INFRA_MON_ROOT: root,
     CODEX_ALLOWED_ROOT: root,
     HOME: root,
