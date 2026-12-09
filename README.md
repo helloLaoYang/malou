@@ -108,9 +108,22 @@ flowchart TD
 }
 ```
 
-`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调里通常没有 `operator.name`，也没有原卡片。提交后吗喽用 `im.v1.message.get`（`card_msg_content_type=raw_card_content`）读回这张卡片，在 1.8 秒内返回，然后把原卡片锁住再交回飞书：勾选框按本次 `form_value` 禁用（没出现在表单里的保持原勾选），备注框禁用并显示提交的文字，两个按钮禁用，`config.update_multi` 设为 true，标题颜色改成绿色「已确认发布」或橙色「已暂缓」。状态条用 `person` 组件显示操作者（`show_name: true`，不用 `<at>`，所以不会提醒对方）并带上时间。表单外面的只读段落，例如「④ 纯前端 PR（无需服务端确认）」，原样保留；没有这段也不要求卡片里有它。发卡片的一方不用改 JSON。
+`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调里通常没有 `operator.name`，也没有原卡片。飞书 `im.v1.message.get?card_msg_content_type=raw_card_content` 返回的是 `{"json_card":"..."}` 内部渲染树，不能当作卡片再发回去。
 
-同一张卡片（同一个 `open_message_id`）再点一次，只回 toast「已处理，请勿重复提交」，不再转发。这条记录写在本进程的 SQLite 里，重启之后仍然有效。读原卡片失败时不记已处理，toast「暂时无法更新卡片，请重试」，对方可以再点。
+发卡片的一方要在两个按钮的 `behaviors[].value` 里加上同一个文件名（只要文件名，不能带目录）：
+
+```json
+"value": {
+  "action": "server_release_confirm",
+  "card_file": "release-20261209.json"
+}
+```
+
+暂缓按钮同样加 `"card_file": "release-20261209.json"`，`action` 仍是 `server_release_postpone`。文件内容是发出去的那份 schema 2.0 卡片 JSON，放在 `~/.local/state/lark-mention/card-test/`（或 `LARK_MENTION_CARD_DIR`）。吗喽只读这个目录里的文件名，拒绝 `..` 和子目录。
+
+找到文件就按 `form_value` 把原卡片锁住再交回：勾选框禁用并保持本次勾选，备注禁用，两个按钮禁用，`update_multi` 为 true，标题改成绿色「已确认发布」或橙色「已暂缓」，旁边用 `person` 组件（`show_name: true`，不用 `<at>`）和提交时间。表单外的只读段落，例如「④ 纯前端 PR（无需服务端确认）」，原样保留；没有这段也可以。找不到文件、或消息接口只给了 `json_card` 时，仍会转发这次点击，并回一张没有按钮的摘要卡（状态标题、人员、勾选的 PR / 环境和备注）。
+
+同一张卡片（同一个 `open_message_id`）再点一次，只回 toast「已处理，请勿重复提交」，不再转发。这条记录写在本进程的 SQLite 里，重启之后仍然有效。第一次点击即使锁不上原卡片也会转发。
 
 读消息需要权限「获取单聊、群组消息」（`im:message:readonly`），机器人要在这个群里。人员组件若显示未知用户，再开通「获取用户基本信息」（`contact:user.base:readonly`）。两项都要发布新版本后才生效。
 
@@ -163,19 +176,20 @@ App ID 必须是 `cli_` 加 16 位十六进制。官方 SDK 的长连接客户�
 
 常用可选项：
 
-| 变量                            | 默认                                          |
-| ------------------------------- | --------------------------------------------- |
-| `MALOU_MODE`                    | `forward`。设为 `codex` 才走本机 Codex        |
-| `FEISHU_BOT_OPEN_ID`            | 空则启动时请求 `/open-apis/bot/v3/info`       |
-| `FEISHU_BOT_NAME`               | `冯杨的吗喽`                                  |
-| `FEISHU_DOMAIN`                 | `https://open.feishu.cn`                      |
-| `GROK_WEBHOOK_MAX_ATTEMPTS`     | `4`（1 到 8）                                 |
-| `GROK_WEBHOOK_KEYCHAIN_SERVICE` | 空。macOS 上 token 未设置时读这个 Keychain 项 |
-| `LARK_MENTION_ENV_FILE`         | 空。launchd 指向 `~/.config/lark-mention/env` |
-| `LARK_MENTION_STATE_DIR`        | `~/.local/state/lark-mention`                 |
-| `LARK_MENTION_CONFIG`           | 配置文件路径                                  |
-| `MALOU_CARD_OPERATOR_ALLOWLIST` | 空。逗号分隔的 open_id，空表示谁都可以点卡片  |
-| `LOG_LEVEL`                     | `info`                                        |
+| 变量                            | 默认                                                 |
+| ------------------------------- | ---------------------------------------------------- |
+| `MALOU_MODE`                    | `forward`。设为 `codex` 才走本机 Codex               |
+| `FEISHU_BOT_OPEN_ID`            | 空则启动时请求 `/open-apis/bot/v3/info`              |
+| `FEISHU_BOT_NAME`               | `冯杨的吗喽`                                         |
+| `FEISHU_DOMAIN`                 | `https://open.feishu.cn`                             |
+| `GROK_WEBHOOK_MAX_ATTEMPTS`     | `4`（1 到 8）                                        |
+| `GROK_WEBHOOK_KEYCHAIN_SERVICE` | 空。macOS 上 token 未设置时读这个 Keychain 项        |
+| `LARK_MENTION_ENV_FILE`         | 空。launchd 指向 `~/.config/lark-mention/env`        |
+| `LARK_MENTION_STATE_DIR`        | `~/.local/state/lark-mention`                        |
+| `LARK_MENTION_CARD_DIR`         | `<state dir>/card-test`，只读 `card_file` 指向的卡片 |
+| `LARK_MENTION_CONFIG`           | 配置文件路径                                         |
+| `MALOU_CARD_OPERATOR_ALLOWLIST` | 空。逗号分隔的 open_id，空表示谁都可以点卡片         |
+| `LOG_LEVEL`                     | `info`                                               |
 
 `MALOU_MODE=codex` 时还要 `INFRA_MON_ROOT`、`CODEX_ALLOWED_ROOT` 和能找到的 `CODEX_BIN`。那一组变量写在 `.env.example` 里。
 

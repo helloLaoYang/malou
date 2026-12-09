@@ -52,6 +52,20 @@ export function lockSubmittedCard(
   return next;
 }
 
+/** Used when the original schema 2.0 card is not available. No buttons. */
+export function summaryLockedCard(input: LockCardInput): Record<string, unknown> {
+  const title = statusTitle(input.kind);
+  return {
+    schema: "2.0",
+    config: { update_multi: true, summary: { content: title } },
+    header: {
+      title: { tag: "plain_text", content: title },
+      template: input.kind === "postpone" ? "orange" : "green",
+    },
+    body: { direction: "vertical", elements: statusElements(input, title) },
+  };
+}
+
 export function formatCardTime(iso: string, timeZone: string): string {
   const date = new Date(iso);
   const parts = new Intl.DateTimeFormat("en-US", {

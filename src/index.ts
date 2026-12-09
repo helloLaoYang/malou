@@ -7,6 +7,7 @@ import { CodexExecClient } from "./codex/client.js";
 import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
 import { CardActionForwarder } from "./forward/card-action.js";
+import { readStoredCard } from "./forward/card-file.js";
 import { MentionForwarder } from "./forward/forwarder.js";
 import { loadInteractiveCard } from "./feishu/card-message.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
@@ -168,6 +169,7 @@ function runForward(
     store,
     timeZone: config.timeZone,
     loadCard: (messageId) => loadInteractiveCard(client, messageId),
+    readCardFile: (name) => readStoredCard(config.cardDir, name),
     log,
   });
   let shuttingDown = false;
