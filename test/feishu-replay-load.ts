@@ -23,6 +23,7 @@ export interface FixtureJob {
     root_id?: string | null;
     reply_to?: string | null;
     sender_id?: string | null;
+    sender_name?: string | null;
   };
 }
 

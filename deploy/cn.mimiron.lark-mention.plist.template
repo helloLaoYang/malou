@@ -28,6 +28,8 @@
 		<string>__PATH__</string>
 		<key>LARK_MENTION_CONFIG</key>
 		<string>__CONFIG__</string>
+		<key>LARK_MENTION_ENV_FILE</key>
+		<string>__ENV_FILE__</string>
 		<key>LARK_MENTION_STATE_DIR</key>
 		<string>__STATE__</string>
 	</dict>

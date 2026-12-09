@@ -2,10 +2,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { earlyExitCode, shouldStartDaemon, versionText } from "./cli.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, type AppConfig } from "./config.js";
 import { CodexExecClient } from "./codex/client.js";
 import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
+import { CardActionForwarder } from "./forward/card-action.js";
+import { MentionForwarder } from "./forward/forwarder.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
 import {
   createLarkClients,
@@ -18,10 +20,12 @@ import { log } from "./logging.js";
 import { LlmSessionClassifier } from "./matcher/classifier.js";
 import { GithubIssueTitles } from "./session/github.js";
 import { StateStore } from "./session/store.js";
+import { applySecretSources } from "./secrets.js";
 import { Orchestrator } from "./router/orchestrator.js";
 
 export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   loadDotEnv(path.resolve(".env"));
+  applySecretSources(env);
   let config;
   try {
     config = loadConfig(env);
@@ -35,20 +39,12 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   }
 
   log("daemon.starting", {
+    mode: config.mode,
     chat_id: config.feishu.chatId,
-    cwd: config.codex.cwd,
     state_dir: config.stateDir,
   });
 
   const store = new StateStore(config.stateDir);
-  const codex = new CodexExecClient({
-    bin: config.codex.bin,
-    codexHome: config.codex.codexHome,
-    allowedRoot: config.codex.allowedRoot,
-    ...(config.codex.model ? { model: config.codex.model } : {}),
-    log,
-  });
-
   const { client, wsClient } = createLarkClients(config.feishu);
   let botOpenId = config.feishu.botOpenId;
   if (!botOpenId) {
@@ -67,6 +63,19 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
       message: "matching mentions by FEISHU_BOT_NAME only",
     });
   }
+
+  if (config.mode === "forward") {
+    await runForward(config, store, wsClient, botOpenId);
+    return;
+  }
+
+  const codex = new CodexExecClient({
+    bin: config.codex.bin,
+    codexHome: config.codex.codexHome,
+    allowedRoot: config.codex.allowedRoot,
+    ...(config.codex.model ? { model: config.codex.model } : {}),
+    log,
+  });
 
   const orchestrator = new Orchestrator({
     allowedChatId: config.feishu.chatId,
@@ -131,6 +140,54 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
     }
     orchestrator.accept(message);
   });
+}
+
+function runForward(
+  config: AppConfig,
+  store: StateStore,
+  wsClient: ReturnType<typeof createLarkClients>["wsClient"],
+  botOpenId: string,
+): void {
+  const forwarder = new MentionForwarder({
+    allowedChatId: config.feishu.chatId,
+    botOpenId,
+    botName: config.feishu.botName,
+    webhookUrl: config.forward.url,
+    webhookToken: config.forward.token,
+    maxAttempts: config.forward.maxAttempts,
+    store,
+    log,
+  });
+  forwarder.recover();
+  const cardActions = new CardActionForwarder({
+    webhookUrl: config.forward.url,
+    webhookToken: config.forward.token,
+    allowlist: config.cardOperatorAllowlist,
+    log,
+  });
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log("daemon.stopping", { signal });
+    wsClient.close();
+    store.close();
+    process.exit(0);
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  startFeishuListener(
+    wsClient,
+    (data) => {
+      const message = normalizeFeishuEvent(data);
+      if (!message) {
+        log("listener.event_filtered", { reason: "unrecognized event" });
+        return;
+      }
+      forwarder.accept(message);
+    },
+    (data) => cardActions.handle(data),
+  );
 }
 
 function thisModulePath(): string {
