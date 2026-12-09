@@ -108,7 +108,11 @@ flowchart TD
 }
 ```
 
-`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调会在 3 秒内先返回 toast 和一张 JSON 2.0 只读卡片，例如「已由 ou_xxx 确认发布：PR #1276，环境 蔚县」或「已由 ou_xxx 暂缓」，webhook 在这之后才发。5xx 和网络错误最多再试 2 次。同一次点击的 `event_id` 或 `token` 在 10 分钟内不重复转发。
+`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调里通常没有 `operator.name`。替换卡片不用 `<at>`（那会在群里提醒对方），而是用 JSON 2.0 的 `person` 组件，`show_name: true`，把 open_id 交给飞书渲染姓名和头像。这个组件只展示，不发提及通知。回调已经带了姓名时，webhook 的 `operator.name` 仍会带上；没有姓名时不编造。
+
+飞书文档要求应用能访问该用户的 ID，否则人员组件显示不出姓名。代码本身不再请求通讯录。如果卡片上仍是「未知用户」，在权限管理开通「获取用户基本信息」（`contact:user.base:readonly`），发布新版本，并确认这个人在应用的通讯录权限范围内。
+
+回调会在 3 秒内先返回 toast 和这张只读卡片，例如人员姓名后面跟着「确认发布：PR #1276，环境 蔚县」，暂缓则是「暂缓」。webhook 在这之后才发。5xx 和网络错误最多再试 2 次。同一次点击的 `event_id` 或 `token` 在 10 分钟内不重复转发。
 
 `MALOU_CARD_OPERATOR_ALLOWLIST` 是逗号分隔的 open_id。留空则谁都可以点。不在名单里的人只收到 toast「无权限操作」，卡片保持原样，也不会转发。
 

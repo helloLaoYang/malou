@@ -181,20 +181,29 @@ export function topLevelKeys(data: unknown): string {
 }
 
 export function buildCardCallbackResponse(action: ParsedAction): CardCallbackResponse {
-  const who = action.operator.name || action.operator.open_id || "未知用户";
   const kind = actionKind(action.value, action.name);
-  if (kind === "postpone") {
-    return {
-      toast: { type: "info", content: "已暂缓" },
-      card: { type: "raw", data: summaryCard("已暂缓", `已由 ${who} 暂缓`, "orange") },
-    };
-  }
-  const summary = kind === "confirm" ? confirmSummary(who, action.formValue) : `已由 ${who} 提交`;
+  const tail = actionTail(kind, action.formValue);
+  const knownName = action.operator.name;
+  const title = kind === "postpone" ? "已暂缓" : kind === "confirm" ? "已确认发布" : "已收到";
+  const template = kind === "postpone" ? "orange" : "green";
+  const toast =
+    kind === "postpone"
+      ? { type: "info" as const, content: "已暂缓" }
+      : { type: "success" as const, content: title };
   return {
-    toast: { type: "success", content: kind === "confirm" ? "已确认发布" : "已收到" },
+    toast,
     card: {
       type: "raw",
-      data: summaryCard(kind === "confirm" ? "已确认发布" : "已收到", summary, "green"),
+      data: summaryCard(title, template, {
+        openId: action.operator.open_id,
+        fallbackName: knownName || "未知用户",
+        tail,
+        preview: knownName
+          ? `已由 ${knownName} ${tail}`
+          : kind === "postpone"
+            ? "已暂缓"
+            : `已${tail}`,
+      }),
     },
   };
 }
@@ -249,12 +258,21 @@ function toPayload(action: ParsedAction): FeishuCardActionPayload {
   };
 }
 
-function summaryCard(title: string, summary: string, template: string): Record<string, unknown> {
+/**
+ * Feishu renders a person chip from the open_id. `<at>` would notify the
+ * person when this shared card updates in the group; the person component
+ * only displays the name and avatar.
+ */
+function summaryCard(
+  title: string,
+  template: string,
+  parts: { openId: string | null; fallbackName: string; tail: string; preview: string },
+): Record<string, unknown> {
   return {
     schema: "2.0",
     config: {
       update_multi: true,
-      summary: { content: summary },
+      summary: { content: parts.preview },
     },
     header: {
       title: { tag: "plain_text", content: title },
@@ -262,12 +280,64 @@ function summaryCard(title: string, summary: string, template: string): Record<s
     },
     body: {
       direction: "vertical",
-      elements: [{ tag: "markdown", content: summary }],
+      elements: summaryElements(parts),
     },
   };
 }
 
-function confirmSummary(who: string, form: Record<string, unknown> | null): string {
+function summaryElements(parts: {
+  openId: string | null;
+  fallbackName: string;
+  tail: string;
+}): unknown[] {
+  if (!parts.openId) {
+    return [{ tag: "markdown", content: `已由 ${parts.fallbackName} ${parts.tail}` }];
+  }
+  return [
+    {
+      tag: "column_set",
+      flex_mode: "flow",
+      horizontal_spacing: "4px",
+      columns: [
+        {
+          tag: "column",
+          width: "auto",
+          vertical_align: "center",
+          elements: [{ tag: "markdown", content: "已由" }],
+        },
+        {
+          tag: "column",
+          width: "auto",
+          vertical_align: "center",
+          elements: [
+            {
+              tag: "person",
+              user_id: parts.openId,
+              show_avatar: true,
+              show_name: true,
+              size: "extra_small",
+              style: "capsule",
+            },
+          ],
+        },
+        {
+          tag: "column",
+          width: "weighted",
+          weight: 1,
+          vertical_align: "center",
+          elements: [{ tag: "markdown", content: parts.tail }],
+        },
+      ],
+    },
+  ];
+}
+
+function actionTail(
+  kind: "confirm" | "postpone" | "other",
+  form: Record<string, unknown> | null,
+): string {
+  if (kind === "postpone") return "暂缓";
+  if (kind === "other") return "提交";
   const prs: string[] = [];
   const envs: string[] = [];
   let remark = "";
@@ -287,8 +357,7 @@ function confirmSummary(who: string, form: Record<string, unknown> | null): stri
   const details: string[] = [];
   if (prs.length > 0) details.push(`PR ${prs.join("、")}`);
   if (envs.length > 0) details.push(`环境 ${envs.join("、")}`);
-  const head =
-    details.length > 0 ? `已由 ${who} 确认发布：${details.join("，")}` : `已由 ${who} 确认发布`;
+  const head = details.length > 0 ? `确认发布：${details.join("，")}` : "确认发布";
   return remark ? `${head}。备注：${remark}` : head;
 }
 
