@@ -573,6 +573,7 @@ describe("fixture replay webhook payloads", () => {
       (body) => isPayload(body) && body.message_id === "mid_1154_root",
     ) as PayloadBody;
     expect(root).toEqual({
+      type: "feishu.message",
       event_type: "feishu.mention",
       chat_id: "chat_devtest",
       thread_id: null,
@@ -617,6 +618,7 @@ describe("fixture replay webhook payloads", () => {
 });
 
 interface PayloadBody {
+  type: string;
   event_type: string;
   chat_id: string;
   thread_id: string | null;
@@ -639,6 +641,7 @@ function isPayload(value: unknown): value is PayloadBody {
 function expectedPayload(job: FixtureJob): PayloadBody {
   const text = job.event.content;
   return {
+    type: "feishu.message",
     event_type: "feishu.mention",
     chat_id: job.event.chat_id || "chat_devtest",
     thread_id: job.event.thread_id || null,

@@ -41,22 +41,43 @@ export async function fetchBotIdentity(
   return name ? { openId, name } : { openId };
 }
 
+/**
+ * SDK 1.77.0 delivers long-connection callbacks through EventDispatcher.
+ * `WSClient.handleEventData` sends the handler's return value back to Feishu,
+ * which is how `card.action.trigger` answers inside the 3-second limit.
+ * `CardActionHandler` is the HTTP webhook adapter and is not used here.
+ */
 export function startFeishuListener(
   wsClient: InstanceType<typeof Lark.WSClient>,
   onEvent: (data: unknown) => void,
+  onCardAction?: (data: unknown) => unknown,
 ): void {
+  const handles: Record<string, (data: unknown) => Promise<unknown>> = {
+    "im.message.receive_v1": async (data) => {
+      try {
+        onEvent(data);
+      } catch (error) {
+        log("listener.handler_failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return undefined;
+    },
+  };
+  if (onCardAction) {
+    handles["card.action.trigger"] = async (data) => {
+      try {
+        return await onCardAction(data);
+      } catch (error) {
+        log("card_action.handler_failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { toast: { type: "error", content: "处理失败" } };
+      }
+    };
+  }
   void wsClient.start({
-    eventDispatcher: new Lark.EventDispatcher({}).register({
-      "im.message.receive_v1": async (data: unknown) => {
-        try {
-          onEvent(data);
-        } catch (error) {
-          log("listener.handler_failed", {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      },
-    }),
+    eventDispatcher: new Lark.EventDispatcher({}).register(handles),
   });
   log("listener.started", {});
 }

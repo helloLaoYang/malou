@@ -6,6 +6,7 @@ import { loadConfig, type AppConfig } from "./config.js";
 import { CodexExecClient } from "./codex/client.js";
 import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
+import { CardActionForwarder } from "./forward/card-action.js";
 import { MentionForwarder } from "./forward/forwarder.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
 import {
@@ -158,6 +159,12 @@ function runForward(
     log,
   });
   forwarder.recover();
+  const cardActions = new CardActionForwarder({
+    webhookUrl: config.forward.url,
+    webhookToken: config.forward.token,
+    allowlist: config.cardOperatorAllowlist,
+    log,
+  });
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
@@ -169,14 +176,18 @@ function runForward(
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
-  startFeishuListener(wsClient, (data) => {
-    const message = normalizeFeishuEvent(data);
-    if (!message) {
-      log("listener.event_filtered", { reason: "unrecognized event" });
-      return;
-    }
-    forwarder.accept(message);
-  });
+  startFeishuListener(
+    wsClient,
+    (data) => {
+      const message = normalizeFeishuEvent(data);
+      if (!message) {
+        log("listener.event_filtered", { reason: "unrecognized event" });
+        return;
+      }
+      forwarder.accept(message);
+    },
+    (data) => cardActions.handle(data),
+  );
 }
 
 function thisModulePath(): string {

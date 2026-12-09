@@ -4,6 +4,7 @@ import { requestsNewSession } from "../router/new-session.js";
 import { extractGithubUrls, extractIssueRefs } from "../session/issues.js";
 
 export interface FeishuMentionPayload {
+  type: "feishu.message";
   event_type: "feishu.mention";
   chat_id: string;
   thread_id: string | null;
@@ -26,6 +27,7 @@ export function buildMentionPayload(
   const text = extractPlainText(message.messageType, message.rawContent);
   const refs = extractIssueRefs(text);
   return {
+    type: "feishu.message",
     event_type: "feishu.mention",
     chat_id: message.chatId,
     thread_id: message.threadId ?? null,

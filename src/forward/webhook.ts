@@ -1,5 +1,3 @@
-import type { FeishuMentionPayload } from "./payload.js";
-
 const BACKOFF_MS = [250, 1000, 2000, 5000, 8000, 10000, 15000];
 
 export type DeliveryOutcome = "sent" | "rejected" | "failed";
@@ -13,7 +11,7 @@ export interface DeliveryResult {
 export interface DeliverOptions {
   url: string;
   token: string;
-  payload: FeishuMentionPayload;
+  payload: unknown;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;

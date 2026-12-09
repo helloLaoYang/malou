@@ -75,6 +75,8 @@ GROK_WEBHOOK_TOKEN=
 # Optional. If GROK_WEBHOOK_TOKEN is empty on macOS, the process reads this Keychain item:
 # security add-generic-password -s malou-grok-webhook -a "$USER" -w 'the-token'
 GROK_WEBHOOK_KEYCHAIN_SERVICE=
+# Optional. Comma-separated open_ids. Empty allows every operator.
+MALOU_CARD_OPERATOR_ALLOWLIST=
 EOF
   chmod 600 "${ENV_FILE}"
   echo "Wrote ${ENV_FILE}. Fill in the Feishu app and the Grok webhook, then re-run install.sh." >&2

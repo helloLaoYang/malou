@@ -41,6 +41,8 @@ export interface AppConfig {
   progressIntervalMs: number;
   logLevel: string;
   mode: "forward" | "codex";
+  /** Empty means any operator may click a card. Compared against open_id. */
+  cardOperatorAllowlist: readonly string[];
   forward: {
     url: string;
     token: string;
@@ -128,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: LoadConfigOptions = 
     ),
     logLevel: pick(env.LOG_LEVEL, fileConfig.logLevel, "info"),
     mode,
+    cardOperatorAllowlist: readAllowlist(env, fileConfig),
   };
 
   if (mode === "forward") {
@@ -176,6 +179,24 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: LoadConfigOptions = 
       hardTimeoutMs,
     },
   };
+}
+
+function readAllowlist(env: NodeJS.ProcessEnv, fileConfig: Record<string, unknown>): string[] {
+  if (env.MALOU_CARD_OPERATOR_ALLOWLIST !== undefined) {
+    return parseAllowlist(env.MALOU_CARD_OPERATOR_ALLOWLIST);
+  }
+  return parseAllowlist(fileConfig.cardOperatorAllowlist);
+}
+
+function parseAllowlist(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean);
+  }
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 function parseMode(value: string): "forward" | "codex" {

@@ -1,6 +1,6 @@
 # 吗喽
 
-「冯杨的吗喽」是跑在这台 Mac 上的飞书监听进程。默认模式是 `forward`：它只听「开发测试」这一个群里 **@ 本机器人** 的消息，抽出话题和 issue，把一条 JSON POST 到 Grok Bot 的 webhook。这个模式不启动 Codex，也不往飞书发消息（没有「已读」、没有表情）。
+「冯杨的吗喽」是跑在这台 Mac 上的飞书监听进程。默认模式是 `forward`：它只听「开发测试」这一个群里 **@ 本机器人** 的消息，也接收这个应用发出的卡片按钮点击。两种事件都 POST 到 Grok Bot 的 webhook。这个模式不启动 Codex。除了卡片回调必须当场返回的 toast 和更新后的卡片，它不往飞书另发消息。
 
 本机的 Codex 路径还在，只有显式设置 `MALOU_MODE=codex` 时才会走。默认启动不需要 `INFRA_MON_ROOT`、Codex 或分类模型。
 
@@ -18,6 +18,7 @@ flowchart TD
     Filter["过滤：群 + @ 本机器人"]
     Dedupe["SQLite 按 message_id 去重"]
     Extract["issue 号 / GitHub URL / 新建会话"]
+    Card["卡片回调 card.action.trigger"]
     Store["~/.local/state/lark-mention"]
   end
   Grok["GROK_WEBHOOK_URL"]
@@ -25,6 +26,8 @@ flowchart TD
   Filter -->|忽略并记日志| Store
   Filter --> Dedupe --> Extract --> Grok
   Extract --> Store
+  WS --> Card -->|立刻回 toast 和只读卡片| Group
+  Card -->|异步 POST| Grok
 ```
 
 模块：
@@ -33,7 +36,8 @@ flowchart TD
 | ---------------------------- | ---------------------------------------------------------- |
 | `src/config.ts`              | 环境变量 + JSON 配置。缺必填项退出码 78                    |
 | `src/forward/forwarder.ts`   | 默认路径：过滤、去重、POST webhook，不发飞书消息           |
-| `src/forward/payload.ts`     | `feishu.mention` JSON                                      |
+| `src/forward/payload.ts`     | 消息转发 JSON，`type` 为 `feishu.message`                  |
+| `src/forward/card-action.ts` | 卡片点击：立刻回卡片，再异步 POST `feishu.card_action`     |
 | `src/forward/webhook.ts`     | 5xx 和网络错误退避重试，4xx 不重试                         |
 | `src/secrets.ts`             | 从 env 文件或 macOS Keychain 读 webhook token，不写日志    |
 | `src/feishu/lark.ts`         | `@larksuiteoapi/node-sdk` 长连接。转发模式不用它发消息     |
@@ -46,7 +50,7 @@ flowchart TD
 ## 行为规则
 
 1. **只听一个群里的 @。** `chat_id` 必须是「开发测试」。没 @、@ 的不是这个机器人、群不对，都会记一条过滤日志后丢掉。原因包括 `chat not allowed`、`mentions missing`、`bot is not mentioned`、`sender is bot`。
-2. **转发模式不发飞书消息。** 不回帖、不发表情、不发「已读」。
+2. **转发模式不另发飞书消息。** 不回帖、不发表情、不发「已读」。卡片点击只在回调响应里返回 toast 和一张去掉按钮的卡片。
 3. **每条受理的 @ 都 POST 一次 JSON。** 地址是 `GROK_WEBHOOK_URL`，头是 `Authorization: Bearer $GROK_WEBHOOK_TOKEN` 和 `Content-Type: application/json`。字段见下面的 payload。
 4. **5xx 和网络错误会重试。** 默认最多 4 次，间隔 250ms、1s、2s，之后记为 `failed`。4xx 记为 `rejected`，不重试。
 5. **重启不会把已经送出的消息再送一次。** SQLite 里 `sent`、`rejected` 和还在 `sending` 的记录都不会再 POST。`queued` 和 `failed` 会在启动时再试，因为上次没有送达。
@@ -55,8 +59,13 @@ flowchart TD
 
 ### Webhook payload
 
+消息和卡片用 `type` 区分。消息仍带原来的 `event_type`，已经在收的一方可以继续认这个字段。
+
+`feishu.message`：
+
 ```json
 {
+  "type": "feishu.message",
   "event_type": "feishu.mention",
   "chat_id": "oc_xxx",
   "thread_id": "omt_xxx",
@@ -75,6 +84,34 @@ flowchart TD
 
 `thread_id`、`sender_open_id`、`sender_name` 没有时是 null。`root_message_id` 没有根消息时等于 `message_id`。`received_at` 是 UTC ISO。
 
+`feishu.card_action`：
+
+```json
+{
+  "type": "feishu.card_action",
+  "event_id": "evt_xxx",
+  "token": "card-update-token",
+  "operator": {
+    "open_id": "ou_xxx",
+    "union_id": "on_xxx",
+    "user_id": "user_xxx",
+    "name": "张三"
+  },
+  "chat_id": "oc_xxx",
+  "open_message_id": "om_xxx",
+  "action": {
+    "value": { "action": "server_release_confirm" },
+    "form_value": { "pr_1276": true, "env_weixian": true, "remark": "SQL 已执行" },
+    "name": "btn_confirm_release"
+  },
+  "timestamp": "2026-12-09T03:03:00.000Z"
+}
+```
+
+`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调会在 3 秒内先返回 toast 和一张 JSON 2.0 只读卡片，例如「已由 ou_xxx 确认发布：PR #1276，环境 蔚县」或「已由 ou_xxx 暂缓」，webhook 在这之后才发。5xx 和网络错误最多再试 2 次。同一次点击的 `event_id` 或 `token` 在 10 分钟内不重复转发。
+
+`MALOU_CARD_OPERATOR_ALLOWLIST` 是逗号分隔的 open_id。留空则谁都可以点。不在名单里的人只收到 toast「无权限操作」，卡片保持原样，也不会转发。
+
 ### Codex 可选模式
 
 `MALOU_MODE=codex` 才需要 `INFRA_MON_ROOT`、`CODEX_ALLOWED_ROOT` 和能找到的 `codex`。那条路径仍然只在话题里回复、把工作目录锁在检出目录里，并用本进程自己的 SQLite，不去打开 Codex 的 `state_5.sqlite`。默认安装不要设这个变量。
@@ -87,7 +124,14 @@ flowchart TD
 
 - `im.message.receive_v1`（接收消息）
 
-转发模式只需要接收消息。建议开通「获取群组中的消息」以及读取机器人自己信息的权限。只有 `MALOU_MODE=codex` 才需要发消息和表情回复。
+卡片按钮要额外做这几步。发卡片的飞书应用必须就是这台进程登录的应用，否则点击不会进这条长连接。先把进程跑起来，开发者后台才能保存长连接。
+
+1. 权限管理里开通 `im:message:send_as_bot`（以应用身份发消息）。
+2. 事件与回调 → 回调配置，订阅方式选 **使用长连接接收回调**。
+3. 添加回调 **卡片回传交互**，事件名 `card.action.trigger`。
+4. 版本管理与发布里创建并发布一个新版本。权限和回调改完不发布不会生效。
+
+转发模式不通过发消息接口回帖。卡片点击的 toast 和更新后的卡片是长连接回调的返回值。`MALOU_MODE=codex` 不注册这个回调。
 
 把机器人拉进「开发测试」，并确认这个群允许「以话题形式回复」。`chat_id` 以 `oc_` 开头，可从收到的消息事件或飞书开放平台的调试工具里抄。
 
@@ -124,6 +168,7 @@ App ID 必须是 `cli_` 加 16 位十六进制。官方 SDK 的长连接客户�
 | `LARK_MENTION_ENV_FILE`         | 空。launchd 指向 `~/.config/lark-mention/env` |
 | `LARK_MENTION_STATE_DIR`        | `~/.local/state/lark-mention`                 |
 | `LARK_MENTION_CONFIG`           | 配置文件路径                                  |
+| `MALOU_CARD_OPERATOR_ALLOWLIST` | 空。逗号分隔的 open_id，空表示谁都可以点卡片  |
 | `LOG_LEVEL`                     | `info`                                        |
 
 `MALOU_MODE=codex` 时还要 `INFRA_MON_ROOT`、`CODEX_ALLOWED_ROOT` 和能找到的 `CODEX_BIN`。那一组变量写在 `.env.example` 里。

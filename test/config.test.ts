@@ -56,6 +56,26 @@ describe("loadConfig", () => {
     expect(config.forward.token).toBe("webhook-token");
     expect(config.forward.maxAttempts).toBe(4);
     expect(config.codex.cwd).toBe("");
+    expect(config.cardOperatorAllowlist).toEqual([]);
+  });
+
+  it("parses the card operator allowlist and treats an empty value as allow all", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "forward-"));
+    dirs.push(root);
+    const env = {
+      FEISHU_APP_ID: "cli_0123456789abcdef",
+      FEISHU_APP_SECRET: "secret",
+      FEISHU_CHAT_ID: "oc_dev",
+      GROK_WEBHOOK_URL: "https://hooks.example/grok",
+      GROK_WEBHOOK_TOKEN: "webhook-token",
+      HOME: root,
+    };
+    expect(
+      loadConfig({ ...env, MALOU_CARD_OPERATOR_ALLOWLIST: " ou_a, ou_b ," }).cardOperatorAllowlist,
+    ).toEqual(["ou_a", "ou_b"]);
+    expect(loadConfig({ ...env, MALOU_CARD_OPERATOR_ALLOWLIST: "" }).cardOperatorAllowlist).toEqual(
+      [],
+    );
   });
 
   it("exits 78 when the webhook is missing and never accepts a placeholder token", () => {
