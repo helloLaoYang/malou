@@ -43,6 +43,7 @@ export interface AppConfig {
   mode: "forward" | "codex";
   /** Empty means any operator may click a card. Compared against open_id. */
   cardOperatorAllowlist: readonly string[];
+  cardDir: string;
   forward: {
     url: string;
     token: string;
@@ -131,6 +132,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: LoadConfigOptions = 
     logLevel: pick(env.LOG_LEVEL, fileConfig.logLevel, "info"),
     mode,
     cardOperatorAllowlist: readAllowlist(env, fileConfig),
+    cardDir: readCardDir(env, fileConfig, stateDir),
   };
 
   if (mode === "forward") {
@@ -179,6 +181,19 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: LoadConfigOptions = 
       hardTimeoutMs,
     },
   };
+}
+
+function readCardDir(
+  env: NodeJS.ProcessEnv,
+  fileConfig: Record<string, unknown>,
+  stateDir: string,
+): string {
+  const requested = pick(env.LARK_MENTION_CARD_DIR, fileConfig.cardDir, "");
+  const dir = requested || path.join(stateDir, "card-test");
+  if (!path.isAbsolute(dir)) {
+    throw new ConfigError("LARK_MENTION_CARD_DIR must be an absolute path");
+  }
+  return dir;
 }
 
 function readAllowlist(env: NodeJS.ProcessEnv, fileConfig: Record<string, unknown>): string[] {

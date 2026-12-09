@@ -1,7 +1,9 @@
 import { asString, isRecord } from "../json.js";
 import type { LogFn } from "../logging.js";
 import type { StateStore } from "../session/store.js";
-import { formatCardTime, lockSubmittedCard } from "./lock-card.js";
+import { cardFileBasename } from "./card-file.js";
+import { isSendableCard } from "../feishu/card-message.js";
+import { formatCardTime, lockSubmittedCard, summaryLockedCard } from "./lock-card.js";
 import { deliverWebhook } from "./webhook.js";
 
 const ENV_LABELS: Record<string, string> = {
@@ -68,6 +70,9 @@ export interface CardActionForwarderOptions {
   allowlist: readonly string[];
   store: StateStore;
   loadCard: (openMessageId: string) => Promise<Record<string, unknown> | null>;
+  readCardFile?: (
+    name: string,
+  ) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null;
   timeZone?: string;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -110,33 +115,19 @@ export class CardActionForwarder {
         ...(stored ? { card: { type: "raw" as const, data: stored } } : {}),
       };
     }
-    let original: Record<string, unknown> | null;
-    try {
-      original = await this.options.loadCard(parsed.openMessageId);
-    } catch (error) {
-      this.options.store.releaseCardSubmission(parsed.openMessageId);
-      this.options.log?.("card_action.load_failed", {
-        message_id: parsed.openMessageId,
-        error: error instanceof Error ? error.message : "load failed",
-      });
-      return { toast: { type: "error", content: "暂时无法更新卡片，请重试" } };
-    }
-    if (!original) {
-      this.options.store.releaseCardSubmission(parsed.openMessageId);
-      this.options.log?.("card_action.load_failed", {
-        message_id: parsed.openMessageId,
-        error: "card content missing",
-      });
-      return { toast: { type: "error", content: "暂时无法更新卡片，请重试" } };
-    }
     const kind = actionKind(parsed.value, parsed.name);
-    const card = lockSubmittedCard(original, {
+    const lockInput = {
       kind,
       form: parsed.formValue,
       openId: parsed.operator.open_id,
       timeLabel: formatCardTime(parsed.timestamp, this.options.timeZone ?? "Asia/Shanghai"),
       detail: actionTail(kind, parsed.formValue),
-    });
+    };
+    const original = await this.findOriginalCard(parsed.openMessageId, parsed.value);
+    const card = original ? lockSubmittedCard(original, lockInput) : summaryLockedCard(lockInput);
+    if (!original) {
+      this.options.log?.("card_action.summary_fallback", { message_id: parsed.openMessageId });
+    }
     this.options.store.completeCardSubmission(parsed.openMessageId, card);
     this.post(toPayload(parsed));
     const toast =
@@ -148,6 +139,41 @@ export class CardActionForwarder {
 
   drain(): Promise<void> {
     return this.tail;
+  }
+
+  private async findOriginalCard(
+    openMessageId: string,
+    value: Record<string, unknown> | null,
+  ): Promise<Record<string, unknown> | null> {
+    const fileName = cardFileBasename(value);
+    if (fileName && this.options.readCardFile) {
+      try {
+        const fromFile = await this.options.readCardFile(fileName);
+        if (fromFile && isSendableCard(fromFile)) return fromFile;
+        this.options.log?.("card_action.file_missing", { message_id: openMessageId });
+      } catch (error) {
+        this.options.log?.("card_action.file_missing", {
+          message_id: openMessageId,
+          error: error instanceof Error ? error.message : "read failed",
+        });
+      }
+    } else if (value && "card_file" in value) {
+      this.options.log?.("card_action.file_rejected", { message_id: openMessageId });
+    }
+    try {
+      const fromApi = await this.options.loadCard(openMessageId);
+      if (fromApi && isSendableCard(fromApi)) return fromApi;
+      this.options.log?.("card_action.load_failed", {
+        message_id: openMessageId,
+        error: "card content missing",
+      });
+    } catch (error) {
+      this.options.log?.("card_action.load_failed", {
+        message_id: openMessageId,
+        error: error instanceof Error ? error.message : "load failed",
+      });
+    }
+    return null;
   }
 
   private operatorAllowed(openId: string | null): boolean {

@@ -41,6 +41,11 @@ export async function loadInteractiveCard(
   return cardFromMessageContent(content);
 }
 
+/**
+ * Feishu's get-message API with raw_card_content returns
+ * `{ "json_card": "<render tree>" }`. That tree uses internal ids like `_1`
+ * and cannot be sent back as a card update.
+ */
 export function cardFromMessageContent(content: string): Record<string, unknown> | null {
   let parsed: unknown;
   try {
@@ -56,11 +61,15 @@ export function cardFromMessageContent(content: string): Record<string, unknown>
     }
   }
   if (!isRecord(parsed)) return null;
-  if (isRecord(parsed.card)) return parsed.card;
-  if (parsed.schema === "2.0" || isRecord(parsed.body) || Array.isArray(parsed.elements)) {
-    return parsed;
-  }
-  return null;
+  if ("json_card" in parsed) return null;
+  if (isRecord(parsed.card)) return isSendableCard(parsed.card) ? parsed.card : null;
+  return isSendableCard(parsed) ? parsed : null;
+}
+
+export function isSendableCard(card: Record<string, unknown>): boolean {
+  if ("json_card" in card) return false;
+  if (card.schema !== "2.0") return false;
+  return isRecord(card.body) || Array.isArray(card.elements);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

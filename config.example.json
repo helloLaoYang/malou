@@ -33,6 +33,7 @@
     "apiKey": ""
   },
   "stateDir": "",
+  "cardDir": "",
   "timeZone": "Asia/Shanghai",
   "lockPollMs": 5000,
   "progressIntervalMs": 15000,

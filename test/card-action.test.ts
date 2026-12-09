@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   type CardCallbackResponse,
   type FeishuCardActionPayload,
 } from "../src/forward/card-action.js";
+import { readStoredCard } from "../src/forward/card-file.js";
 import { cardFromMessageContent } from "../src/feishu/card-message.js";
 import { startFeishuListener } from "../src/feishu/lark.js";
 import { StateStore } from "../src/session/store.js";
@@ -136,6 +137,7 @@ function forwarder(options?: {
   now?: () => Date;
   dir?: string;
   loadCard?: (openMessageId: string) => Promise<Record<string, unknown> | null>;
+  readCardFile?: (name: string) => Record<string, unknown> | null;
   log?: (
     event: string,
     fields?: Record<string, string | number | boolean | null | undefined>,
@@ -162,6 +164,7 @@ function forwarder(options?: {
     allowlist: options?.allowlist ?? [],
     store,
     loadCard: options?.loadCard ?? (async () => releaseCard()),
+    ...(options?.readCardFile ? { readCardFile: options.readCardFile } : {}),
     fetchImpl: impl,
     sleep: async () => undefined,
     now: options?.now ?? (() => new Date("2026-12-09T03:03:00.000Z")),
@@ -468,18 +471,124 @@ describe("card action callbacks", () => {
     expect(JSON.stringify(other.card)).not.toContain("纯前端 PR");
   });
 
-  it("does not lock the card when the original message cannot be read", async () => {
+  it("forwards the click and returns a summary card when the message API has no card", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "card-retry-"));
     dirs.push(dir);
     const failed = forwarder({ dir, loadCard: async () => null });
     const response = await failed.bot.handle(click);
-    expect(response.toast.content).toBe("暂时无法更新卡片，请重试");
-    expect(failed.posts).toEqual([]);
+    await failed.bot.drain();
+    expect(response.toast.content).toBe("已确认发布");
+    expect(JSON.stringify(response.card)).not.toContain('"tag":"button"');
+    expect(JSON.stringify(response.card)).toContain("PR #1276");
+    expect(JSON.stringify(response.card)).toContain('"show_name":true');
+    expect(failed.posts).toHaveLength(1);
+    const again = await failed.bot.handle({
+      ...click,
+      header: { ...click.header, event_id: "evt_second" },
+      event: { ...click.event, token: "second-token" },
+    });
+    await failed.bot.drain();
+    expect(again.toast.content).toBe("已处理，请勿重复提交");
+    expect(failed.posts).toHaveLength(1);
     failed.store.close();
-    const retried = forwarder({ dir });
-    const again = await retried.bot.handle(click);
-    expect(again.toast.content).toBe("已确认发布");
-    retried.store.close();
+  });
+
+  it("rejects Feishu json_card render trees and still forwards the click", async () => {
+    const render = JSON.stringify({
+      body: {
+        id: "_1",
+        property: {
+          direction: "vertical",
+          elements: [
+            {
+              id: "_2",
+              property: {
+                elements: [
+                  {
+                    id: "_2_0",
+                    property: { content: "以下前端 PR ...", textAlign: "left" },
+                    tag: "plain_text",
+                  },
+                ],
+              },
+              tag: "column",
+            },
+          ],
+        },
+      },
+    });
+    const content = JSON.stringify({ json_card: render });
+    expect(cardFromMessageContent(content)).toBeNull();
+    const { bot, posts } = forwarder({
+      loadCard: async () => cardFromMessageContent(content),
+    });
+    const response = await bot.handle(click);
+    await bot.drain();
+    expect(posts).toHaveLength(1);
+    expect(JSON.stringify(response.card)).not.toContain("以下前端 PR");
+    expect(JSON.stringify(response.card)).not.toContain('"_1"');
+    expect(JSON.stringify(response.card)).not.toContain('"tag":"button"');
+    expect(JSON.stringify(response.card)).toContain("PR #1276");
+  });
+
+  it("locks the card named by card_file and rejects path traversal", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "card-files-"));
+    dirs.push(root);
+    const cardDir = path.join(root, "card-test");
+    mkdirSync(cardDir);
+    const frontend =
+      "**④ 纯前端 PR（无需服务端确认）**\n[#1241](https://example.test/1241) 只改页面";
+    const stored = releaseCard();
+    (stored.body as { elements: unknown[] }).elements.push({
+      tag: "markdown",
+      content: frontend,
+    });
+    writeFileSync(path.join(cardDir, "release-20261209.json"), JSON.stringify(stored));
+    writeFileSync(path.join(root, "secret.json"), JSON.stringify({ schema: "2.0", secret: true }));
+    symlinkSync(path.join(root, "secret.json"), path.join(cardDir, "linked.json"));
+
+    let apiLoads = 0;
+    const { bot, posts } = forwarder({
+      loadCard: async () => {
+        apiLoads += 1;
+        return null;
+      },
+      readCardFile: (name) => readStoredCard(cardDir, name),
+    });
+    const response = await bot.handle({
+      ...click,
+      event: {
+        ...click.event,
+        action: {
+          ...click.event.action,
+          value: { action: "server_release_confirm", card_file: "release-20261209.json" },
+        },
+      },
+    });
+    await bot.drain();
+    expect(apiLoads).toBe(0);
+    expect(posts).toHaveLength(1);
+    const body = response.card?.data.body as { elements: Array<{ content?: string }> };
+    expect(body.elements.find((element) => element.content === frontend)?.content).toBe(frontend);
+    expect(JSON.stringify(response.card)).toContain('"disabled":true');
+
+    const escaped = await bot.handle({
+      ...click,
+      header: { ...click.header, event_id: "evt_escape" },
+      event: {
+        ...click.event,
+        token: "escape-token",
+        context: { ...click.event.context, open_message_id: "om_escape" },
+        action: {
+          ...click.event.action,
+          value: { action: "server_release_confirm", card_file: "../secret.json" },
+        },
+      },
+    });
+    expect(readStoredCard(cardDir, "../secret.json")).toBeNull();
+    expect(readStoredCard(cardDir, "linked.json")).toBeNull();
+    expect(JSON.stringify(escaped.card)).not.toContain('"secret":true');
+    expect(JSON.stringify(escaped.card)).not.toContain('"tag":"button"');
   });
 
   it("reads a raw card body, including a frontend-only section outside the form", () => {
