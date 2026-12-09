@@ -31,23 +31,33 @@ esac
 
 SRC_BIN="${ROOT}/dist/lark-mention-darwin-${ARCH_NAME}"
 
-if [[ ! -x "${SRC_BIN}" ]]; then
-  export NVM_DIR="${NVM_DIR:-${HOME_DIR}/.nvm}"
-  if [[ -s "${NVM_DIR}/nvm.sh" ]]; then
-    # shellcheck disable=SC1091
-    . "${NVM_DIR}/nvm.sh"
-    nvm use 24
-  fi
-  if ! command -v node >/dev/null 2>&1; then
-    echo "No ${SRC_BIN} and node is not installed." >&2
-    echo "Download the darwin-arm64 artifact into dist/, or install Node 24 and re-run." >&2
-    exit 1
-  fi
+export NVM_DIR="${NVM_DIR:-${HOME_DIR}/.nvm}"
+if [[ -s "${NVM_DIR}/nvm.sh" ]]; then
+  # shellcheck disable=SC1091
+  . "${NVM_DIR}/nvm.sh"
+  nvm use 24 >/dev/null 2>&1 || true
+fi
+
+node_ok=0
+if command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-  if [[ "${NODE_MAJOR}" -lt 24 ]]; then
-    echo "Node ${NODE_MAJOR} is too old to build the executable. Use Node 24." >&2
-    exit 1
+  if [[ "${NODE_MAJOR}" -ge 24 ]]; then
+    node_ok=1
   fi
+fi
+
+sources_newer=0
+if [[ ! -x "${SRC_BIN}" ]]; then
+  sources_newer=1
+else
+  while IFS= read -r -d '' _; do
+    sources_newer=1
+    break
+  done < <(find "${ROOT}/src" "${ROOT}/scripts" "${ROOT}/package.json" "${ROOT}/package-lock.json" "${ROOT}/tsconfig.json" "${ROOT}/tsconfig.typecheck.json" -type f -newer "${SRC_BIN}" -print0 2>/dev/null || true)
+fi
+
+if [[ "${node_ok}" -eq 1 && "${sources_newer}" -eq 1 ]]; then
+  echo "Rebuilding ${SRC_BIN}; sources are newer than the installed binary."
   cd "${ROOT}"
   if [[ -f package-lock.json ]]; then
     npm ci
@@ -55,6 +65,16 @@ if [[ ! -x "${SRC_BIN}" ]]; then
     npm install
   fi
   npm run package
+elif [[ "${sources_newer}" -eq 1 && -x "${SRC_BIN}" ]]; then
+  echo "Sources are newer than ${SRC_BIN}, but Node 24 is not available. Installing the existing binary." >&2
+elif [[ ! -x "${SRC_BIN}" ]]; then
+  if command -v node >/dev/null 2>&1; then
+    echo "Node ${NODE_MAJOR:-unknown} is too old to build the executable. Use Node 24." >&2
+  else
+    echo "No ${SRC_BIN} and node is not installed." >&2
+    echo "Download the darwin-arm64 artifact into dist/, or install Node 24 and re-run." >&2
+  fi
+  exit 1
 fi
 
 if [[ ! -x "${SRC_BIN}" ]]; then

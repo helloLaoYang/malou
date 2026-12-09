@@ -108,11 +108,13 @@ flowchart TD
 }
 ```
 
-`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调里通常没有 `operator.name`。替换卡片不用 `<at>`（那会在群里提醒对方），而是用 JSON 2.0 的 `person` 组件，`show_name: true`，把 open_id 交给飞书渲染姓名和头像。这个组件只展示，不发提及通知。回调已经带了姓名时，webhook 的 `operator.name` 仍会带上；没有姓名时不编造。
+`token` 是这一次点击的卡片更新 token，不是应用的 Verification Token。`union_id`、`user_id`、`name` 没有就不出现。回调里通常没有 `operator.name`，也没有原卡片。提交后吗喽用 `im.v1.message.get`（`card_msg_content_type=raw_card_content`）读回这张卡片，在 1.8 秒内返回，然后把原卡片锁住再交回飞书：勾选框按本次 `form_value` 禁用（没出现在表单里的保持原勾选），备注框禁用并显示提交的文字，两个按钮禁用，`config.update_multi` 设为 true，标题颜色改成绿色「已确认发布」或橙色「已暂缓」。状态条用 `person` 组件显示操作者（`show_name: true`，不用 `<at>`，所以不会提醒对方）并带上时间。表单外面的只读段落，例如「④ 纯前端 PR（无需服务端确认）」，原样保留；没有这段也不要求卡片里有它。发卡片的一方不用改 JSON。
 
-飞书文档要求应用能访问该用户的 ID，否则人员组件显示不出姓名。代码本身不再请求通讯录。如果卡片上仍是「未知用户」，在权限管理开通「获取用户基本信息」（`contact:user.base:readonly`），发布新版本，并确认这个人在应用的通讯录权限范围内。
+同一张卡片（同一个 `open_message_id`）再点一次，只回 toast「已处理，请勿重复提交」，不再转发。这条记录写在本进程的 SQLite 里，重启之后仍然有效。读原卡片失败时不记已处理，toast「暂时无法更新卡片，请重试」，对方可以再点。
 
-回调会在 3 秒内先返回 toast 和这张只读卡片，例如人员姓名后面跟着「确认发布：PR #1276，环境 蔚县」，暂缓则是「暂缓」。webhook 在这之后才发。5xx 和网络错误最多再试 2 次。同一次点击的 `event_id` 或 `token` 在 10 分钟内不重复转发。
+读消息需要权限「获取单聊、群组消息」（`im:message:readonly`），机器人要在这个群里。人员组件若显示未知用户，再开通「获取用户基本信息」（`contact:user.base:readonly`）。两项都要发布新版本后才生效。
+
+回调已经带了姓名时，webhook 的 `operator.name` 仍会带上；没有姓名时不编造。webhook 在回卡片之后才发。5xx 和网络错误最多再试 2 次。
 
 `MALOU_CARD_OPERATOR_ALLOWLIST` 是逗号分隔的 open_id。留空则谁都可以点。不在名单里的人只收到 toast「无权限操作」，卡片保持原样，也不会转发。
 
@@ -130,7 +132,7 @@ flowchart TD
 
 卡片按钮要额外做这几步。发卡片的飞书应用必须就是这台进程登录的应用，否则点击不会进这条长连接。先把进程跑起来，开发者后台才能保存长连接。
 
-1. 权限管理里开通 `im:message:send_as_bot`（以应用身份发消息）。
+1. 权限管理里开通 `im:message:send_as_bot`（以应用身份发消息），以及 `im:message:readonly`（获取单聊、群组消息，用来在点击后读回原卡片）。
 2. 事件与回调 → 回调配置，订阅方式选 **使用长连接接收回调**。
 3. 添加回调 **卡片回传交互**，事件名 `card.action.trigger`。
 4. 版本管理与发布里创建并发布一个新版本。权限和回调改完不发布不会生效。
@@ -226,7 +228,7 @@ GitHub Actions 在 Apple Silicon 的 macOS runner（`macos-latest`）上构建�
 bash deploy/install.sh
 ```
 
-脚本优先使用 `dist/lark-mention-darwin-arm64`（没有就用 Node 24 现场 `npm run package`），复制到 `~/.local/bin/lark-mention`，再把 plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。LaunchAgent 只启动这个二进制，工作目录是 `~/.local/state/lark-mention`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到该目录的 `logs/`。
+脚本在本机有 Node 24 时，只要 `src/`、打包脚本或依赖描述比 `dist/lark-mention-darwin-arm64` 新，就会重新 `npm run package`，再复制到 `~/.local/bin/lark-mention`。没有 Node 24 时才直接用已经存在的二进制。plist 装到 `~/Library/LaunchAgents/cn.mimiron.lark-mention.plist`。LaunchAgent 只启动这个二进制，工作目录是 `~/.local/state/lark-mention`。`KeepAlive` 和 `RunAtLoad` 都打开。标准输出和错误写到该目录的 `logs/`。
 
 第一次运行如果还没有 `~/.config/lark-mention/env`，脚本会生成一份 600 权限的空模板并以 78 退出，不会把 token 写进 plist。填好这五个值后再跑一次：
 

@@ -8,6 +8,7 @@ import { exitCodeForStartupError } from "./exit.js";
 import { loadDotEnv } from "./dotenv.js";
 import { CardActionForwarder } from "./forward/card-action.js";
 import { MentionForwarder } from "./forward/forwarder.js";
+import { loadInteractiveCard } from "./feishu/card-message.js";
 import { normalizeFeishuEvent } from "./feishu/events.js";
 import {
   createLarkClients,
@@ -65,7 +66,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   }
 
   if (config.mode === "forward") {
-    await runForward(config, store, wsClient, botOpenId);
+    await runForward(config, store, client, wsClient, botOpenId);
     return;
   }
 
@@ -145,6 +146,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
 function runForward(
   config: AppConfig,
   store: StateStore,
+  client: ReturnType<typeof createLarkClients>["client"],
   wsClient: ReturnType<typeof createLarkClients>["wsClient"],
   botOpenId: string,
 ): void {
@@ -163,6 +165,9 @@ function runForward(
     webhookUrl: config.forward.url,
     webhookToken: config.forward.token,
     allowlist: config.cardOperatorAllowlist,
+    store,
+    timeZone: config.timeZone,
+    loadCard: (messageId) => loadInteractiveCard(client, messageId),
     log,
   });
   let shuttingDown = false;
