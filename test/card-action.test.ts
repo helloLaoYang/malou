@@ -142,9 +142,13 @@ describe("card action callbacks", () => {
     const { bot, posts, auths } = forwarder();
     const response = bot.handle(click);
     expect(response.toast).toEqual({ type: "success", content: "已确认发布" });
-    expect(cardText(response)).toBe(
-      "已由 UserOwner 确认发布：PR #1276、#1247，环境 蔚县、乌兰114。备注：SQL 已在蔚县执行",
+    expect(personIds(response)).toEqual(["ou_owner"]);
+    expect(markdownText(response)).toContain("已由");
+    expect(markdownText(response)).toContain(
+      "确认发布：PR #1276、#1247，环境 蔚县、乌兰114。备注：SQL 已在蔚县执行",
     );
+    expect(markdownText(response)).not.toContain("ou_owner");
+    expect(JSON.stringify(response.card)).not.toMatch(/<at[\s>]/);
     expect(JSON.stringify(response.card)).not.toMatch(/"tag":"button"|"tag":"form"/);
     expect(response.card?.data.schema).toBe("2.0");
     await bot.drain();
@@ -185,8 +189,10 @@ describe("card action callbacks", () => {
     const { bot, posts } = forwarder();
     const response = bot.handle(flat);
     expect(response.toast.content).toBe("已确认发布");
-    expect(cardText(response)).toContain("PR #1276");
-    expect(cardText(response)).toContain("环境 蔚县");
+    expect(personIds(response)).toEqual(["ou_owner"]);
+    expect(markdownText(response)).toContain("PR #1276");
+    expect(markdownText(response)).toContain("环境 蔚县");
+    expect(markdownText(response)).not.toContain("ou_owner");
     await bot.drain();
     expect(posts[0]).toMatchObject({
       type: "feishu.card_action",
@@ -257,7 +263,43 @@ describe("card action callbacks", () => {
       },
     });
     expect(response.toast).toEqual({ type: "info", content: "已暂缓" });
-    expect(cardText(response)).toBe("已由 UserOwner 暂缓");
+    expect(personIds(response)).toEqual(["ou_owner"]);
+    expect(markdownText(response)).toContain("暂缓");
+    expect(markdownText(response)).not.toContain("ou_owner");
+  });
+
+  it("shows a person chip instead of the raw open_id when the callback has no name", async () => {
+    const openId = "ou_bcb9c8262218a7b853702aad4ce15df3";
+    const { bot, posts } = forwarder();
+    const response = bot.handle({
+      schema: "2.0",
+      header: {
+        event_id: "evt_real",
+        token: "verification-token-must-not-leak",
+        create_time: "1733702400000",
+        event_type: "card.action.trigger",
+      },
+      event: {
+        operator: { open_id: openId },
+        token: "card-update-token-real",
+        action: {
+          value: { action: "server_release_confirm" },
+          name: "btn_confirm_release",
+          form_value: { pr_1276: true, env_weixian: true, remark: "" },
+        },
+        context: { open_message_id: "om_real", open_chat_id: "oc_dev" },
+      },
+    });
+    expect(personIds(response)).toEqual([openId]);
+    expect(JSON.stringify(response.card)).toContain('"show_name":true');
+    expect(markdownText(response)).toBe("已由\n确认发布：PR #1276，环境 蔚县");
+    expect(markdownText(response)).not.toContain(openId);
+    expect(JSON.stringify(response.card)).not.toMatch(/<at[\s>]/);
+    const summary = response.card?.data.config;
+    expect(JSON.stringify(summary)).not.toContain(openId);
+    await bot.drain();
+    expect(posts[0]?.operator).toEqual({ open_id: openId });
+    expect(posts[0]?.operator).not.toHaveProperty("name");
   });
 
   it("rejects operators outside the allowlist and does not forward", async () => {
@@ -338,12 +380,19 @@ function flattenLikeSdk177(envelope: {
   );
 }
 
-function cardText(response: CardCallbackResponse): string {
-  const elements = response.card?.data.body;
-  if (!elements || typeof elements !== "object" || !("elements" in elements)) return "";
-  const list = elements.elements;
-  if (!Array.isArray(list) || !list[0] || typeof list[0] !== "object" || !("content" in list[0])) {
-    return "";
-  }
-  return String(list[0].content);
+function markdownText(response: CardCallbackResponse): string {
+  return collect(response.card?.data, "markdown", "content").join("\n");
+}
+
+function personIds(response: CardCallbackResponse): string[] {
+  return collect(response.card?.data, "person", "user_id");
+}
+
+function collect(node: unknown, tag: string, field: string): string[] {
+  if (!node || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap((item) => collect(item, tag, field));
+  const record = node as Record<string, unknown>;
+  const own =
+    record.tag === tag && typeof record[field] === "string" ? [String(record[field])] : [];
+  return [...own, ...Object.values(record).flatMap((value) => collect(value, tag, field))];
 }
