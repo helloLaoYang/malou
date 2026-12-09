@@ -1,5 +1,7 @@
 import { asString, isRecord } from "../json.js";
 import type { LogFn } from "../logging.js";
+import type { StateStore } from "../session/store.js";
+import { formatCardTime, lockSubmittedCard } from "./lock-card.js";
 import { deliverWebhook } from "./webhook.js";
 
 const ENV_LABELS: Record<string, string> = {
@@ -12,7 +14,6 @@ const ENV_LABELS: Record<string, string> = {
 
 /** One initial try plus two retries. The Feishu callback itself is not retried. */
 const CARD_FORWARD_ATTEMPTS = 3;
-const DEFAULT_DEDUPE_TTL_MS = 10 * 60 * 1000;
 
 export interface CardOperator {
   open_id: string | null;
@@ -65,24 +66,26 @@ export interface CardActionForwarderOptions {
   webhookUrl: string;
   webhookToken: string;
   allowlist: readonly string[];
+  store: StateStore;
+  loadCard: (openMessageId: string) => Promise<Record<string, unknown> | null>;
+  timeZone?: string;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
-  ttlMs?: number;
   log?: LogFn;
 }
 
 /**
- * Turn a Feishu card callback into an immediate toast plus replacement card,
- * and POST the click to the Grok webhook without waiting for that POST.
+ * Lock the original card and POST the click to the Grok webhook.
+ * The webhook is not awaited. A second click on the same message is refused
+ * from SQLite, including after a restart.
  */
 export class CardActionForwarder {
-  private readonly seen = new Map<string, number>();
   private tail: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: CardActionForwarderOptions) {}
 
-  handle(data: unknown): CardCallbackResponse {
+  async handle(data: unknown): Promise<CardCallbackResponse> {
     const parsed = parseCardAction(data, (this.options.now ?? (() => new Date()))());
     if (!parsed) {
       this.options.log?.("card_action.ignored", {
@@ -95,13 +98,52 @@ export class CardActionForwarder {
       this.options.log?.("card_action.denied", { open_id: parsed.operator.open_id });
       return { toast: { type: "error", content: "无权限操作" } };
     }
-    const response = buildCardCallbackResponse(parsed);
-    if (!this.claim(parsed.eventId, parsed.token)) {
-      this.options.log?.("card_action.duplicate", { event_id: parsed.eventId });
-      return response;
+    if (!parsed.openMessageId) {
+      this.options.log?.("card_action.ignored", { reason: "missing open_message_id" });
+      return { toast: { type: "error", content: "无法识别的操作" } };
     }
+    if (this.options.store.claimCardSubmission(parsed.openMessageId) === "duplicate") {
+      this.options.log?.("card_action.duplicate", { message_id: parsed.openMessageId });
+      const stored = this.options.store.getCardSubmission(parsed.openMessageId);
+      return {
+        toast: { type: "info", content: "已处理，请勿重复提交" },
+        ...(stored ? { card: { type: "raw" as const, data: stored } } : {}),
+      };
+    }
+    let original: Record<string, unknown> | null;
+    try {
+      original = await this.options.loadCard(parsed.openMessageId);
+    } catch (error) {
+      this.options.store.releaseCardSubmission(parsed.openMessageId);
+      this.options.log?.("card_action.load_failed", {
+        message_id: parsed.openMessageId,
+        error: error instanceof Error ? error.message : "load failed",
+      });
+      return { toast: { type: "error", content: "暂时无法更新卡片，请重试" } };
+    }
+    if (!original) {
+      this.options.store.releaseCardSubmission(parsed.openMessageId);
+      this.options.log?.("card_action.load_failed", {
+        message_id: parsed.openMessageId,
+        error: "card content missing",
+      });
+      return { toast: { type: "error", content: "暂时无法更新卡片，请重试" } };
+    }
+    const kind = actionKind(parsed.value, parsed.name);
+    const card = lockSubmittedCard(original, {
+      kind,
+      form: parsed.formValue,
+      openId: parsed.operator.open_id,
+      timeLabel: formatCardTime(parsed.timestamp, this.options.timeZone ?? "Asia/Shanghai"),
+      detail: actionTail(kind, parsed.formValue),
+    });
+    this.options.store.completeCardSubmission(parsed.openMessageId, card);
     this.post(toPayload(parsed));
-    return response;
+    const toast =
+      kind === "postpone"
+        ? { type: "info" as const, content: "已暂缓" }
+        : { type: "success" as const, content: kind === "confirm" ? "已确认发布" : "已收到" };
+    return { toast, card: { type: "raw", data: card } };
   }
 
   drain(): Promise<void> {
@@ -111,19 +153,6 @@ export class CardActionForwarder {
   private operatorAllowed(openId: string | null): boolean {
     if (this.options.allowlist.length === 0) return true;
     return Boolean(openId && this.options.allowlist.includes(openId));
-  }
-
-  private claim(eventId: string | null, token: string | null): boolean {
-    const now = (this.options.now ?? (() => new Date()))().getTime();
-    for (const [key, expires] of this.seen) {
-      if (expires <= now) this.seen.delete(key);
-    }
-    const keys = [eventId, token].filter((key): key is string => Boolean(key));
-    if (keys.length === 0) return true;
-    if (keys.some((key) => this.seen.has(key))) return false;
-    const expires = now + (this.options.ttlMs ?? DEFAULT_DEDUPE_TTL_MS);
-    for (const key of keys) this.seen.set(key, expires);
-    return true;
   }
 
   private post(payload: FeishuCardActionPayload): void {
@@ -180,34 +209,6 @@ export function topLevelKeys(data: unknown): string {
   return keys.length === 0 ? "(none)" : keys.join(",");
 }
 
-export function buildCardCallbackResponse(action: ParsedAction): CardCallbackResponse {
-  const kind = actionKind(action.value, action.name);
-  const tail = actionTail(kind, action.formValue);
-  const knownName = action.operator.name;
-  const title = kind === "postpone" ? "已暂缓" : kind === "confirm" ? "已确认发布" : "已收到";
-  const template = kind === "postpone" ? "orange" : "green";
-  const toast =
-    kind === "postpone"
-      ? { type: "info" as const, content: "已暂缓" }
-      : { type: "success" as const, content: title };
-  return {
-    toast,
-    card: {
-      type: "raw",
-      data: summaryCard(title, template, {
-        openId: action.operator.open_id,
-        fallbackName: knownName || "未知用户",
-        tail,
-        preview: knownName
-          ? `已由 ${knownName} ${tail}`
-          : kind === "postpone"
-            ? "已暂缓"
-            : `已${tail}`,
-      }),
-    },
-  };
-}
-
 function readAction(
   header: Record<string, unknown>,
   event: Record<string, unknown>,
@@ -256,80 +257,6 @@ function toPayload(action: ParsedAction): FeishuCardActionPayload {
     },
     timestamp: action.timestamp,
   };
-}
-
-/**
- * Feishu renders a person chip from the open_id. `<at>` would notify the
- * person when this shared card updates in the group; the person component
- * only displays the name and avatar.
- */
-function summaryCard(
-  title: string,
-  template: string,
-  parts: { openId: string | null; fallbackName: string; tail: string; preview: string },
-): Record<string, unknown> {
-  return {
-    schema: "2.0",
-    config: {
-      update_multi: true,
-      summary: { content: parts.preview },
-    },
-    header: {
-      title: { tag: "plain_text", content: title },
-      template,
-    },
-    body: {
-      direction: "vertical",
-      elements: summaryElements(parts),
-    },
-  };
-}
-
-function summaryElements(parts: {
-  openId: string | null;
-  fallbackName: string;
-  tail: string;
-}): unknown[] {
-  if (!parts.openId) {
-    return [{ tag: "markdown", content: `已由 ${parts.fallbackName} ${parts.tail}` }];
-  }
-  return [
-    {
-      tag: "column_set",
-      flex_mode: "flow",
-      horizontal_spacing: "4px",
-      columns: [
-        {
-          tag: "column",
-          width: "auto",
-          vertical_align: "center",
-          elements: [{ tag: "markdown", content: "已由" }],
-        },
-        {
-          tag: "column",
-          width: "auto",
-          vertical_align: "center",
-          elements: [
-            {
-              tag: "person",
-              user_id: parts.openId,
-              show_avatar: true,
-              show_name: true,
-              size: "extra_small",
-              style: "capsule",
-            },
-          ],
-        },
-        {
-          tag: "column",
-          width: "weighted",
-          weight: 1,
-          vertical_align: "center",
-          elements: [{ tag: "markdown", content: parts.tail }],
-        },
-      ],
-    },
-  ];
 }
 
 function actionTail(

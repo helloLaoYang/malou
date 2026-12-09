@@ -1,11 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CardActionForwarder,
   type CardCallbackResponse,
   type FeishuCardActionPayload,
 } from "../src/forward/card-action.js";
+import { cardFromMessageContent } from "../src/feishu/card-message.js";
 import { startFeishuListener } from "../src/feishu/lark.js";
+import { StateStore } from "../src/session/store.js";
+
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 const { started } = vi.hoisted(() => ({
   started: [] as Array<{
@@ -72,11 +83,59 @@ const click = {
   },
 };
 
+function releaseCard(): Record<string, unknown> {
+  return {
+    schema: "2.0",
+    config: { summary: { content: "前端 PR 服务端发布确认" } },
+    header: {
+      title: { tag: "plain_text", content: "前端 PR 服务端发布确认" },
+      template: "orange",
+    },
+    body: {
+      elements: [
+        {
+          tag: "form",
+          name: "release_form",
+          elements: [
+            {
+              tag: "checker",
+              name: "pr_1276",
+              checked: false,
+              text: {
+                tag: "lark_md",
+                content: "[#1276](https://example.test/1276) 工单",
+              },
+            },
+            {
+              tag: "checker",
+              name: "pr_1289",
+              checked: true,
+              text: { tag: "lark_md", content: "这条保持测试里另行覆盖" },
+            },
+            { tag: "input", name: "remark", required: false },
+            {
+              tag: "button",
+              name: "btn_confirm_release",
+              text: { tag: "plain_text", content: "确认发布" },
+            },
+            {
+              tag: "button",
+              name: "btn_postpone",
+              text: { tag: "plain_text", content: "暂不发布" },
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 function forwarder(options?: {
   allowlist?: string[];
   fetchImpl?: typeof fetch;
   now?: () => Date;
-  ttlMs?: number;
+  dir?: string;
+  loadCard?: (openMessageId: string) => Promise<Record<string, unknown> | null>;
   log?: (
     event: string,
     fields?: Record<string, string | number | boolean | null | undefined>,
@@ -94,20 +153,26 @@ function forwarder(options?: {
       posts.push(JSON.parse(String(init?.body)) as FeishuCardActionPayload);
       return new Response("ok", { status: 200 });
     });
+  const dir = options?.dir ?? mkdtempSync(path.join(tmpdir(), "card-action-"));
+  if (!options?.dir) dirs.push(dir);
+  const store = new StateStore(dir);
   const bot = new CardActionForwarder({
     webhookUrl: "https://hooks.example/grok",
     webhookToken: "super-secret-token",
     allowlist: options?.allowlist ?? [],
+    store,
+    loadCard: options?.loadCard ?? (async () => releaseCard()),
     fetchImpl: impl,
     sleep: async () => undefined,
     now: options?.now ?? (() => new Date("2026-12-09T03:03:00.000Z")),
-    ...(options?.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}),
     ...(options?.log ? { log: options.log } : {}),
   });
   return {
     bot,
     posts,
     auths,
+    store,
+    dir,
     get calls() {
       return calls;
     },
@@ -140,7 +205,7 @@ describe("card action callbacks", () => {
 
   it("forwards the click and replaces the card with a read-only summary", async () => {
     const { bot, posts, auths } = forwarder();
-    const response = bot.handle(click);
+    const response = await bot.handle(click);
     expect(response.toast).toEqual({ type: "success", content: "已确认发布" });
     expect(personIds(response)).toEqual(["ou_owner"]);
     expect(markdownText(response)).toContain("已由");
@@ -149,7 +214,6 @@ describe("card action callbacks", () => {
     );
     expect(markdownText(response)).not.toContain("ou_owner");
     expect(JSON.stringify(response.card)).not.toMatch(/<at[\s>]/);
-    expect(JSON.stringify(response.card)).not.toMatch(/"tag":"button"|"tag":"form"/);
     expect(response.card?.data.schema).toBe("2.0");
     await bot.drain();
     expect(auths).toEqual(["Bearer super-secret-token"]);
@@ -187,7 +251,7 @@ describe("card action callbacks", () => {
     expect(flat.token).toBe("card-update-token");
     expect(flat).not.toHaveProperty("event");
     const { bot, posts } = forwarder();
-    const response = bot.handle(flat);
+    const response = await bot.handle(flat);
     expect(response.toast.content).toBe("已确认发布");
     expect(personIds(response)).toEqual(["ou_owner"]);
     expect(markdownText(response)).toContain("PR #1276");
@@ -209,12 +273,12 @@ describe("card action callbacks", () => {
     expect(JSON.stringify(posts)).not.toContain("verification-token-must-not-leak");
   });
 
-  it("logs only top-level key names when a payload cannot be parsed", () => {
+  it("logs only top-level key names when a payload cannot be parsed", async () => {
     const lines: string[] = [];
     const { bot } = forwarder({
       log: (event, fields) => lines.push(`${event} ${JSON.stringify(fields ?? {})}`),
     });
-    const response = bot.handle({
+    const response = await bot.handle({
       schema: "2.0",
       header: { token: "verification-token-must-not-leak", event_id: "evt_hidden" },
       secret_value: "do-not-log-this-value",
@@ -240,16 +304,16 @@ describe("card action callbacks", () => {
         return gate;
       },
     });
-    const response = bot.handle(click);
+    const response = await bot.handle(click);
     expect(startedFetch).toBe(true);
     expect(response.toast.content).toBe("已确认发布");
     release(new Response("ok", { status: 200 }));
     await bot.drain();
   });
 
-  it("uses 已暂缓 for a postpone click", () => {
+  it("uses 已暂缓 for a postpone click", async () => {
     const { bot } = forwarder();
-    const response = bot.handle({
+    const response = await bot.handle({
       ...click,
       header: { ...click.header, event_id: "evt_postpone" },
       event: {
@@ -271,7 +335,7 @@ describe("card action callbacks", () => {
   it("shows a person chip instead of the raw open_id when the callback has no name", async () => {
     const openId = "ou_bcb9c8262218a7b853702aad4ce15df3";
     const { bot, posts } = forwarder();
-    const response = bot.handle({
+    const response = await bot.handle({
       schema: "2.0",
       header: {
         event_id: "evt_real",
@@ -292,7 +356,9 @@ describe("card action callbacks", () => {
     });
     expect(personIds(response)).toEqual([openId]);
     expect(JSON.stringify(response.card)).toContain('"show_name":true');
-    expect(markdownText(response)).toBe("已由\n确认发布：PR #1276，环境 蔚县");
+    expect(markdownText(response)).toContain("已由");
+    expect(markdownText(response)).toContain("确认发布：PR #1276，环境 蔚县");
+    expect(markdownText(response)).toContain("2024-12-09 08:00");
     expect(markdownText(response)).not.toContain(openId);
     expect(JSON.stringify(response.card)).not.toMatch(/<at[\s>]/);
     const summary = response.card?.data.config;
@@ -308,7 +374,7 @@ describe("card action callbacks", () => {
       allowlist: ["ou_other"],
       log: (event, fields) => lines.push(`${event} ${JSON.stringify(fields ?? {})}`),
     });
-    const response = bot.handle(click);
+    const response = await bot.handle(click);
     expect(response).toEqual({ toast: { type: "error", content: "无权限操作" } });
     expect(response.card).toBeUndefined();
     await bot.drain();
@@ -318,27 +384,117 @@ describe("card action callbacks", () => {
     expect(lines.join("\n")).not.toContain("card-update-token");
   });
 
-  it("drops a repeated event id or token inside the TTL", async () => {
-    let now = new Date("2026-12-09T03:03:00.000Z");
-    const { bot, posts } = forwarder({ now: () => now, ttlMs: 1_000 });
-    bot.handle(click);
-    bot.handle(click);
-    bot.handle({
-      ...click,
-      header: { ...click.header, event_id: "evt_other" },
-      event: { ...click.event, token: "card-update-token" },
+  it("rejects a second click on the same card, including after a restart", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "card-lock-"));
+    dirs.push(dir);
+    let loads = 0;
+    const first = forwarder({
+      dir,
+      loadCard: async () => {
+        loads += 1;
+        return releaseCard();
+      },
     });
-    await bot.drain();
-    expect(posts).toHaveLength(1);
+    await first.bot.handle(click);
+    const again = await first.bot.handle({
+      ...click,
+      header: { ...click.header, event_id: "evt_again" },
+      event: { ...click.event, token: "another-token" },
+    });
+    await first.bot.drain();
+    expect(again.toast).toEqual({ type: "info", content: "已处理，请勿重复提交" });
+    expect(first.posts).toHaveLength(1);
+    expect(loads).toBe(1);
+    first.store.close();
 
-    now = new Date(now.getTime() + 1_000);
-    bot.handle({
-      ...click,
-      header: { ...click.header, event_id: "evt_later" },
-      event: { ...click.event, token: "later-token" },
+    const restarted = forwarder({
+      dir,
+      loadCard: async () => {
+        loads += 1;
+        return releaseCard();
+      },
     });
-    await bot.drain();
-    expect(posts).toHaveLength(2);
+    const afterRestart = await restarted.bot.handle(click);
+    await restarted.bot.drain();
+    expect(afterRestart.toast.content).toBe("已处理，请勿重复提交");
+    expect(restarted.posts).toHaveLength(0);
+    expect(loads).toBe(1);
+    restarted.store.close();
+  });
+
+  it("keeps an optional frontend-only section and disables the submitted form", async () => {
+    const frontend = {
+      tag: "markdown",
+      content: "**④ 纯前端 PR（无需服务端确认）**\n[#1241](https://example.test/1241) 只改页面",
+    };
+    const original = releaseCard();
+    const elements = (original.body as { elements: unknown[] }).elements;
+    elements.push(frontend);
+    const checker = (elements[0] as { elements: Array<Record<string, unknown>> }).elements[0] as {
+      text: { content: string };
+    };
+    checker.text.content = "[#1276](https://example.test/1276) 工单 <at id=ou_dev></at>";
+    const { bot } = forwarder({ loadCard: async () => original });
+    const response = await bot.handle(click);
+    const card = response.card?.data;
+    expect(card?.config).toMatchObject({ update_multi: true });
+    expect(card?.header).toMatchObject({ template: "green" });
+    const body = card?.body as { elements: Array<{ content?: string }> };
+    expect(body.elements.find((element) => element.content?.includes("纯前端"))?.content).toBe(
+      frontend.content,
+    );
+    const locked = JSON.stringify(card);
+    expect(locked).toContain("[#1276](https://example.test/1276) 工单 <at id=ou_dev></at>");
+    expect(locked).toContain('"name":"pr_1276"');
+    expect(locked).toMatch(/"name":"pr_1276"[\s\S]*"checked":true[\s\S]*"disabled":true/);
+    expect(locked).toMatch(/"name":"pr_1289"[\s\S]*"checked":false[\s\S]*"disabled":true/);
+    expect(locked).toContain('"default_value":"SQL 已在蔚县执行"');
+    expect(locked).toContain('"name":"btn_confirm_release"');
+    expect(locked).toContain('"name":"btn_postpone"');
+    const buttons = [...locked.matchAll(/"tag":"button"[\s\S]*?"disabled":true/g)];
+    expect(buttons.length).toBeGreaterThanOrEqual(2);
+
+    const without = releaseCard();
+    const plain = forwarder({ loadCard: async () => without });
+    const other = await plain.bot.handle({
+      ...click,
+      header: { ...click.header, event_id: "evt_plain" },
+      event: {
+        ...click.event,
+        token: "plain-token",
+        context: { ...click.event.context, open_message_id: "om_plain" },
+      },
+    });
+    expect(JSON.stringify(other.card)).not.toContain("纯前端 PR");
+  });
+
+  it("does not lock the card when the original message cannot be read", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "card-retry-"));
+    dirs.push(dir);
+    const failed = forwarder({ dir, loadCard: async () => null });
+    const response = await failed.bot.handle(click);
+    expect(response.toast.content).toBe("暂时无法更新卡片，请重试");
+    expect(failed.posts).toEqual([]);
+    failed.store.close();
+    const retried = forwarder({ dir });
+    const again = await retried.bot.handle(click);
+    expect(again.toast.content).toBe("已确认发布");
+    retried.store.close();
+  });
+
+  it("reads a raw card body, including a frontend-only section outside the form", () => {
+    const section = {
+      tag: "markdown",
+      content: "**④ 纯前端 PR（无需服务端确认）**\n[#1241](https://example.test/1241) 只改页面",
+    };
+    const card = {
+      schema: "2.0",
+      body: { elements: [{ tag: "form", elements: [] }, section] },
+    };
+    expect(cardFromMessageContent(JSON.stringify(card))?.body).toEqual(card.body);
+    expect(cardFromMessageContent(JSON.stringify(JSON.stringify({ card })))?.body).toEqual(
+      card.body,
+    );
   });
 
   it("retries a failed POST and still returned the card on the first call", async () => {
@@ -350,7 +506,7 @@ describe("card action callbacks", () => {
         return new Response("ok", { status: 200 });
       },
     });
-    const response = bot.handle({
+    const response = await bot.handle({
       event_type: "card.action.trigger",
       event_id: "evt_flat",
       token: "flat-token",

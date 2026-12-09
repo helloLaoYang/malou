@@ -85,6 +85,11 @@ export class StateStore {
         http_status INTEGER,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS card_submissions (
+        open_message_id TEXT PRIMARY KEY,
+        card_json TEXT,
+        created_at INTEGER NOT NULL
+      );
     `);
     this.ensureBindingColumn();
     this.insertJob = this.db.prepare(`
@@ -224,6 +229,38 @@ export class StateStore {
         `INSERT OR IGNORE INTO lock_notices (codex_thread_id, topic_key, posted_at) VALUES (?, ?, ?)`,
       )
       .run(codexThreadId, topicKey, Date.now());
+  }
+
+  claimCardSubmission(openMessageId: string): "new" | "duplicate" {
+    const result = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO card_submissions (open_message_id, card_json, created_at) VALUES (?, NULL, ?)`,
+      )
+      .run(openMessageId, Date.now());
+    return Number(result.changes) === 1 ? "new" : "duplicate";
+  }
+
+  completeCardSubmission(openMessageId: string, card: unknown): void {
+    this.db
+      .prepare(`UPDATE card_submissions SET card_json = ? WHERE open_message_id = ?`)
+      .run(JSON.stringify(card), openMessageId);
+  }
+
+  getCardSubmission(openMessageId: string): Record<string, unknown> | null {
+    const row = this.db
+      .prepare(`SELECT card_json FROM card_submissions WHERE open_message_id = ?`)
+      .get(openMessageId) as { card_json?: string | null } | undefined;
+    if (!row?.card_json) return null;
+    const parsed = JSON.parse(row.card_json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  }
+
+  releaseCardSubmission(openMessageId: string): void {
+    this.db
+      .prepare(`DELETE FROM card_submissions WHERE open_message_id = ? AND card_json IS NULL`)
+      .run(openMessageId);
   }
 
   insertForward(messageId: string, payload: unknown): void {
