@@ -174,6 +174,54 @@ describe("card action callbacks", () => {
     expect(JSON.stringify(posts)).not.toContain("super-secret-token");
   });
 
+  it("parses the flattened schema 2.0 object the WS EventDispatcher delivers", async () => {
+    const flat = flattenLikeSdk177(click);
+    expect(flat.schema).toBe("2.0");
+    expect(flat.event).toBeUndefined();
+    expect(flat.header).toBeUndefined();
+    expect(flat.event_type).toBe("card.action.trigger");
+    expect(flat.token).toBe("card-update-token");
+    expect(flat).not.toHaveProperty("event");
+    const { bot, posts } = forwarder();
+    const response = bot.handle(flat);
+    expect(response.toast.content).toBe("已确认发布");
+    expect(cardText(response)).toContain("PR #1276");
+    expect(cardText(response)).toContain("环境 蔚县");
+    await bot.drain();
+    expect(posts[0]).toMatchObject({
+      type: "feishu.card_action",
+      event_id: "evt_release_1",
+      token: "card-update-token",
+      chat_id: "oc_dev",
+      open_message_id: "om_card",
+      action: {
+        name: "btn_confirm_release",
+        value: { action: "server_release_confirm" },
+        form_value: { pr_1276: true, env_weixian: true },
+      },
+    });
+    expect(JSON.stringify(posts)).not.toContain("verification-token-must-not-leak");
+  });
+
+  it("logs only top-level key names when a payload cannot be parsed", () => {
+    const lines: string[] = [];
+    const { bot } = forwarder({
+      log: (event, fields) => lines.push(`${event} ${JSON.stringify(fields ?? {})}`),
+    });
+    const response = bot.handle({
+      schema: "2.0",
+      header: { token: "verification-token-must-not-leak", event_id: "evt_hidden" },
+      secret_value: "do-not-log-this-value",
+    });
+    expect(response).toEqual({ toast: { type: "error", content: "无法识别的操作" } });
+    const logged = lines.join("\n");
+    expect(logged).toContain("card_action.ignored");
+    expect(logged).toContain("header,schema,secret_value");
+    expect(logged).not.toContain("do-not-log-this-value");
+    expect(logged).not.toContain("verification-token-must-not-leak");
+    expect(logged).not.toContain("evt_hidden");
+  });
+
   it("does not wait for the webhook before returning the card", async () => {
     let release: (response: Response) => void = () => undefined;
     const gate = new Promise<Response>((resolve) => {
@@ -273,6 +321,22 @@ describe("card action callbacks", () => {
     expect(calls).toBe(3);
   });
 });
+
+/**
+ * Same merge as @larksuiteoapi/node-sdk 1.77.0 RequestHandle.parse when
+ * `schema` is present: rest, then header, then event. Event wins on `token`.
+ */
+function flattenLikeSdk177(envelope: {
+  schema: string;
+  header: Record<string, unknown>;
+  event: Record<string, unknown>;
+}): Record<string, unknown> {
+  const { header, event, ...rest } = envelope;
+  return Object.assign(
+    Object.assign(Object.assign({ event_type: header.event_type }, rest), header),
+    event,
+  );
+}
 
 function cardText(response: CardCallbackResponse): string {
   const elements = response.card?.data.body;

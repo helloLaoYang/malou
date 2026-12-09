@@ -85,7 +85,10 @@ export class CardActionForwarder {
   handle(data: unknown): CardCallbackResponse {
     const parsed = parseCardAction(data, (this.options.now ?? (() => new Date()))());
     if (!parsed) {
-      this.options.log?.("card_action.ignored", { reason: "unrecognized" });
+      this.options.log?.("card_action.ignored", {
+        reason: "unrecognized",
+        keys: topLevelKeys(data),
+      });
       return { toast: { type: "error", content: "无法识别的操作" } };
     }
     if (!this.operatorAllowed(parsed.operator.open_id)) {
@@ -152,15 +155,29 @@ export class CardActionForwarder {
 
 export function parseCardAction(data: unknown, now: Date): ParsedAction | null {
   if (!isRecord(data)) return null;
-  if (data.schema === "2.0" || isRecord(data.header) || isRecord(data.event)) {
-    const header = isRecord(data.header) ? data.header : {};
-    const event = isRecord(data.event) ? data.event : {};
-    return readAction(header, event, now);
+  const header = isRecord(data.header) ? data.header : {};
+  const nested = isRecord(data.event) ? data.event : undefined;
+  // Raw 2.0 envelope: { schema, header, event: { operator, action, context } }.
+  if (nested && isRecord(nested.action)) {
+    return readAction(header, nested, now);
   }
-  if (data.event_type === "card.action.trigger" || isRecord(data.action)) {
-    return readAction({}, data, now);
+  // @larksuiteoapi/node-sdk 1.77.0 RequestHandle.parse flattens a schema 2.0
+  // callback before the WS handler sees it. `schema` stays, `header` and
+  // `event` are removed, and their fields are copied onto the top level
+  // (event last, so `token` is the per-click update token). `action` is
+  // therefore on `data`, not on `data.event`.
+  if (isRecord(data.action)) {
+    return readAction(header, data, now);
   }
   return null;
+}
+
+/** Comma-separated own-property names. Values are never included. */
+export function topLevelKeys(data: unknown): string {
+  if (Array.isArray(data)) return "array";
+  if (!isRecord(data)) return typeof data;
+  const keys = Object.keys(data).sort();
+  return keys.length === 0 ? "(none)" : keys.join(",");
 }
 
 export function buildCardCallbackResponse(action: ParsedAction): CardCallbackResponse {
